@@ -1,5 +1,6 @@
 // Copyright (c) 2009-2027 Satoshi Nakamoto
 // Copyright (c) 2009-2027 The Bitcoin developers
+// Copyright (c) 2009-2027 The Litedoge developers
 // Distributed under the MIT/X11 software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #ifndef BITCOIN_MAIN_H
@@ -16,6 +17,7 @@
 #include "scrypt.h"
 #include "hash.h"
 
+#include <limits>
 #include <list>
 
 #include <boost/filesystem/path.hpp>
@@ -59,7 +61,7 @@ static const int SYNC_HEIGHT_SLACK = 1000;
 /** Move off a sync peer that has run out of blocks when another peer is at least this far ahead */
 static const int SYNC_SWITCH_MARGIN = 100;
 /** Default for -maxorphanblocks, maximum number of orphan blocks kept in memory */
-static const unsigned int DEFAULT_MAX_ORPHAN_BLOCKS = 40;
+static const unsigned int DEFAULT_MAX_ORPHAN_BLOCKS = 900;
 /** The maximum number of entries in an 'inv' protocol message */
 static const unsigned int MAX_INV_SZ = 50000;
 /** Fees smaller than this (in satoshi) are considered zero fee (for transaction creation) */
@@ -80,11 +82,17 @@ static const int64_t COIN_YEAR_REWARD = 1 * CENT; // 1% per year
 
 inline bool IsProtocolV1RetargetingFixed(int nHeight) { return TestNet() || nHeight > 1; }
 inline bool IsProtocolV2(int nHeight) { return TestNet() || nHeight > 2; }
+inline bool IsProtocolV3(int64_t nTime) { return TestNet() || nTime > 1470467000;
 
 inline int64_t PastDrift(int64_t nTime, int nHeight)   { return IsProtocolV2(nHeight) ? nTime      : nTime - 10 * 60; }
+inline bool IsDriftReduced(int64_t nTime) { return TestNet() || nTime > 1480118400; } // Drifting Bug Fix
+inline int64_t TestingDrift(int64_t nTime) { return nTime + 128 * 60 * 60; }
+inline int64_t MainNetDrift(int64_t nTime) { return nTime + 15; }
 
 inline int64_t FutureDriftV1(int64_t nTime) { return nTime + 10 * 60; }
-inline int64_t FutureDriftV2(int64_t nTime) { return nTime + 15; }
+inline int64_t FutureDriftV2(int64_t nTime) {
+	return IsDriftReduced(nTime) ? MainNetDrift(nTime) : TestingDrift(nTime);
+}
 inline int64_t FutureDrift(int64_t nTime, int nHeight) { return IsProtocolV2(nHeight) ? FutureDriftV2(nTime) : FutureDriftV1(nTime); }
 
 inline unsigned int GetTargetSpacing(int nHeight) { return IsProtocolV2(nHeight) ? 64 : 60; }
