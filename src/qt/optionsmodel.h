@@ -3,7 +3,8 @@
 
 #include <QAbstractListModel>
 
-extern bool fUseBlackTheme;
+extern bool fUseBlackTheme;   // a dark theme (Dark or LiteDoge): light icons and text
+extern int nTheme;            // GUIUtil::Theme, chosen in Options > Display
 
 /** Interface from Qt to configuration data structure for Bitcoin client.
    To Qt, the options are presented as a list with the different options
@@ -34,7 +35,7 @@ public:
         Language,          // QString
         CoinControlFeatures, // bool
         MinimizeCoinAge,   // bool
-        UseBlackTheme,     // bool
+        Theme,             // int (GUIUtil::Theme)
         OptionIDRowCount,
     };
 

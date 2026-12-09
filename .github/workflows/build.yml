@@ -122,6 +122,7 @@ jobs:
           sudo apt-get install -y xvfb xdotool imagemagick
           PRINT_SCREENSHOTS_BASE64=1 contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots 1280x900
           contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots/small 1024x700
+          THEME=1 PRINT_SCREENSHOTS_BASE64=1 contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots/litedoge-theme 1280x900
 
       - uses: actions/upload-artifact@v4
         if: always()

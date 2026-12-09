@@ -41,7 +41,8 @@ static QString FormatDays(double dDays)
 calcDialog::calcDialog(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::calcDialog),
-    model(0)
+    model(0),
+    fAmountIsStakingWallet(false)
 {
     ui->setupUi(this);
 
@@ -49,6 +50,7 @@ calcDialog::calcDialog(QWidget *parent) :
     connect(ui->buttonCalculate, SIGNAL(clicked()), this, SLOT(calculate()));
     connect(ui->buttonMyWallet, SIGNAL(clicked()), this, SLOT(useMyWallet()));
     connect(ui->amountEdit, SIGNAL(returnPressed()), this, SLOT(calculate()));
+    connect(ui->amountEdit, SIGNAL(textEdited(QString)), this, SLOT(amountEdited()));
     QPushButton *btnClose = ui->buttonBox->button(QDialogButtonBox::Close);
     if (btnClose)
     {
@@ -92,7 +94,13 @@ void calcDialog::useMyWallet()
         nWeight = pwalletMain->GetStakeWeight();
     }
     ui->amountEdit->setText(QString::number((double)nWeight / COIN, 'f', 0));
+    fAmountIsStakingWallet = (nWeight > 0 && nLastCoinStakeSearchInterval > 0);
     calculate();
+}
+
+void calcDialog::amountEdited()
+{
+    fAmountIsStakingWallet = false;
 }
 
 void calcDialog::calculate()
@@ -135,7 +143,10 @@ void calcDialog::calculate()
     double dReward = (double)GetProofOfStakeSubsidy(nHeight) / COIN;
     double dBlocksPerDay = 86400.0 / GetTargetSpacing(nHeight);
     double dAmountSat = dAmount * COIN;
-    double dShare = dAmountSat / (dNetWeight + dAmountSat);    // the amount joins the network weight
+    // A new amount joins the network weight; a wallet that is staking now is
+    // already counted in it
+    double dShare = fAmountIsStakingWallet ? std::min(1.0, dAmountSat / dNetWeight)
+                                           : dAmountSat / (dNetWeight + dAmountSat);
     double dStakesPerDay = dBlocksPerDay * dShare;
     double dDaily = dStakesPerDay * dReward;
     double dRate = dDaily * 365.2425 / dAmount * 100.0;          // percent per year

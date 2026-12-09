@@ -120,6 +120,10 @@ OverviewPage::OverviewPage(QWidget *parent) :
     // start with displaying the "out of sync" warnings
     showOutOfSyncWarning(true);
 
+    // The LiteDoge theme shows the coin logo
+    if (nTheme == GUIUtil::THEME_LITEDOGE)
+        ui->label_2->setPixmap(QPixmap(":/images/walletpic-litedoge"));
+
     if (fUseBlackTheme)
     {
         const char* whiteLabelQSS = "QLabel { color: rgb(255,255,255); }";

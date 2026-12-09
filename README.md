@@ -5,7 +5,7 @@
 
 Enable Proof of work again, Make rewards up to 18 coins per P.O.W. Block, Electrum Wallet, make buildable on all systems
 
-# Modern branch (3.6.1.2)
+# Modern branch (3.6.1.3)
 
 The `modern` branch builds on current Linux and Windows and fixes syncing and staking problems in 3.6.1.0.
 GitHub Actions builds `litedoge-qt` for Linux (x86_64) and a single self-contained `litedoge-qt.exe` for Windows on every push; download them from the run's Artifacts. Every push to `modern` also updates the GitHub release for the current version (zipped Linux and Windows wallets).

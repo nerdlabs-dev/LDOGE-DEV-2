@@ -563,7 +563,7 @@ void RPCConsole::setupPeersTab()
     peerTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     peerTable->setSelectionMode(QAbstractItemView::SingleSelection);
     peerTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    peerTable->setAlternatingRowColors(true);
+    peerTable->setAlternatingRowColors(false);
     peerTable->setShowGrid(false);
     peerTable->verticalHeader()->hide();
     peerTable->setSortingEnabled(true);

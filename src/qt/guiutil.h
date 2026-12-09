@@ -124,6 +124,20 @@ namespace GUIUtil
 
     void SetBlackThemeQSS(QApplication& app);
 
+    // Wallet themes (Options > Display > Theme). Add new ones before
+    // THEME_COUNT and give them a style sheet in ApplyTheme.
+    enum Theme
+    {
+        THEME_DARK = 0,     // the dark grey look (default)
+        THEME_LITEDOGE = 1, // blue and gold, from the LiteDoge coin logo
+        THEME_LIGHT = 2,    // the system's own light look
+        THEME_COUNT
+    };
+    // Dark themes use the light icon set and light text
+    bool IsDarkTheme(int nTheme);
+    // Set the application style sheet for a theme
+    void ApplyTheme(QApplication& app, int nTheme);
+
 } // namespace GUIUtil
 
 #endif // GUIUTIL_H

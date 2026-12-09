@@ -9,6 +9,7 @@
 #include <QSettings>
 
 bool fUseBlackTheme;
+int nTheme;
 
 OptionsModel::OptionsModel(QObject *parent) :
     QAbstractListModel(parent)
@@ -50,7 +51,15 @@ void OptionsModel::Init()
     nTransactionFee = settings.value("nTransactionFee").toLongLong();
     nReserveBalance = settings.value("nReserveBalance").toLongLong();
     language = settings.value("language", "").toString();
-    fUseBlackTheme = settings.value("fUseBlackTheme", true).toBool();
+    // Theme: Dark is the default. Settings from before themes had only the
+    // "black theme" switch; off meant the plain light look.
+    if (settings.contains("nTheme"))
+        nTheme = settings.value("nTheme").toInt();
+    else
+        nTheme = settings.value("fUseBlackTheme", true).toBool() ? GUIUtil::THEME_DARK : GUIUtil::THEME_LIGHT;
+    if (nTheme < 0 || nTheme >= GUIUtil::THEME_COUNT)
+        nTheme = GUIUtil::THEME_DARK;
+    fUseBlackTheme = GUIUtil::IsDarkTheme(nTheme);
     strThirdPartyTxUrls = settings.value("strThirdPartyTxUrls", "").toString();
 
     // These are shared with core Bitcoin; we want
@@ -119,8 +128,8 @@ QVariant OptionsModel::data(const QModelIndex & index, int role) const
             return QVariant(fCoinControlFeatures);
         case MinimizeCoinAge:
             return settings.value("fMinimizeCoinAge", GetBoolArg("-minimizecoinage", false));
-        case UseBlackTheme:
-            return QVariant(fUseBlackTheme);
+        case Theme:
+            return QVariant(nTheme);
         default:
             return QVariant();
         }
@@ -220,9 +229,9 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
            fMinimizeCoinAge = value.toBool();
            settings.setValue("fMinimizeCoinAge", fMinimizeCoinAge);
            break;
-        case UseBlackTheme:
-            fUseBlackTheme = value.toBool();
-            settings.setValue("fUseBlackTheme", fUseBlackTheme);
+        case Theme:
+            // Takes effect after a restart (icons and colours are set up at start)
+            settings.setValue("nTheme", value.toInt());
             break;
         default:
             break;

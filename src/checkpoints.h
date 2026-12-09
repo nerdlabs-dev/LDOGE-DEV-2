@@ -23,6 +23,9 @@ class CSyncCheckpoint;
  */
 namespace Checkpoints
 {
+    /** All block checkpoints of the current network, by height */
+    const std::map<int, uint256>& GetBlockCheckpoints();
+
     /** Checkpointing mode */
     enum CPMode
     {

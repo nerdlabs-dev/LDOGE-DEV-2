@@ -21,6 +21,11 @@ connect=0
 upnp=0
 EOF
 rm -f "$HOME/.config/LiteDoge/LiteDoge-Qt.conf"
+# THEME=0 Dark (default), 1 LiteDoge, 2 Light
+if [ -n "${THEME:-}" ]; then
+    mkdir -p "$HOME/.config/LiteDoge"
+    printf '[General]\nnTheme=%s\n' "$THEME" > "$HOME/.config/LiteDoge/LiteDoge-Qt.conf"
+fi
 
 Xvfb :99 -screen 0 "${SIZE}x24" >/dev/null 2>&1 &
 XVFB=$!

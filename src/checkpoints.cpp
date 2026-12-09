@@ -193,6 +193,11 @@ namespace Checkpoints
     // TestNet has no checkpoints
     static MapCheckpoints mapCheckpointsTestnet;
 
+    const std::map<int, uint256>& GetBlockCheckpoints()
+    {
+        return TestNet() ? mapCheckpointsTestnet : mapCheckpoints;
+    }
+
     bool CheckHardened(int nHeight, const uint256& hash)
     {
         MapCheckpoints& checkpoints = (TestNet() ? mapCheckpointsTestnet : mapCheckpoints);

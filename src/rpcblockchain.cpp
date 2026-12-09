@@ -235,29 +235,59 @@ Value dumpcheckpoints(const Array& params, bool fHelp)
 {
     if (fHelp || params.size() > 3)
         throw runtime_error(
-            "dumpcheckpoints [start] [step] [depth]\n"
-            "Lists block heights and hashes of the main chain, ready to paste into\n"
-            "checkpoints.cpp: every [step] blocks (default 25000) from [start]\n"
-            "(default 3700000), stopping [depth] blocks (default 1000) below the tip.");
+            "dumpcheckpoints [step] [depth] [start]\n"
+            "Makes a new list of block checkpoints from this node's chain, ready to\n"
+            "paste into src/checkpoints.cpp in place of the old list: the genesis\n"
+            "block, then every [step] blocks (default 25000) from [start] (default\n"
+            "[step]), stopping at least [depth] blocks (default 5000) below the tip so\n"
+            "a recent reorganisation can't end up in a checkpoint. There is no limit\n"
+            "on how many are listed.\n"
+            "First every checkpoint the wallet already has is compared with this\n"
+            "node's chain; if any differs, the node is on another chain and no list\n"
+            "is made.");
 
-    int nStart = params.size() > 0 ? params[0].get_int() : 3700000;
-    int nStep = params.size() > 1 ? params[1].get_int() : 25000;
-    int nDepth = params.size() > 2 ? params[2].get_int() : 1000;
-    if (nStart < 0 || nStep <= 0 || nDepth < 0)
-        throw runtime_error("start, step and depth must be positive");
+    int nStep = params.size() > 0 ? params[0].get_int() : 25000;
+    int nDepth = params.size() > 1 ? params[1].get_int() : 5000;
+    int nStart = params.size() > 2 ? params[2].get_int() : nStep;
+    if (nStep <= 0 || nDepth < 0 || nStart <= 0)
+        throw runtime_error("step and start must be above 0, depth 0 or more");
 
     LOCK(cs_main);
-    std::string strResult;
-    for (int nHeight = nStart; nHeight <= nBestHeight - nDepth; nHeight += nStep)
+    if (!pindexBest)
+        throw runtime_error("No blocks yet");
+
+    // One walk down the main chain gives every block's hash by height
+    // (looking each height up separately walks the chain once per checkpoint)
+    std::vector<uint256> vHash(nBestHeight + 1);
+    for (CBlockIndex* pindex = pindexBest; pindex; pindex = pindex->pprev)
+        vHash[pindex->nHeight] = pindex->GetBlockHash();
+
+    // The checkpoints we have must all be on this chain
+    const std::map<int, uint256>& mapOld = Checkpoints::GetBlockCheckpoints();
+    std::string strMismatch;
+    int nChecked = 0;
+    for (std::map<int, uint256>::const_iterator it = mapOld.begin(); it != mapOld.end(); ++it)
     {
-        CBlockIndex* pindex = FindBlockByHeight(nHeight);
-        if (!pindex)
-            break;
-        strResult += strprintf("            ( %8d, uint256(\"0x%s\") )\n", nHeight, pindex->GetBlockHash().GetHex());
+        if (it->first > nBestHeight)
+            continue;
+        nChecked++;
+        if (vHash[it->first] != it->second)
+            strMismatch += strprintf("  height %d: wallet has %s, this node has %s\n",
+                                     it->first, it->second.GetHex(), vHash[it->first].GetHex());
     }
-    if (strResult.empty())
-        return strprintf("No blocks in that range yet (tip is %d)", nBestHeight);
-    return strResult;
+    if (!strMismatch.empty())
+        return "This node's chain does not match the wallet's checkpoints, so no list was made:\n" + strMismatch;
+
+    int nLast = nBestHeight - nDepth;
+    std::string strList = strprintf("            ( %8d, uint256(\"0x%s\") )\n", 0, vHash[0].GetHex());
+    int nCount = 1;
+    for (int nHeight = nStart; nHeight <= nLast; nHeight += nStep)
+    {
+        strList += strprintf("            ( %8d, uint256(\"0x%s\") )\n", nHeight, vHash[nHeight].GetHex());
+        nCount++;
+    }
+    return strprintf("// %d checkpoints, every %d blocks to %d (node at %d); all %d existing checkpoints up to the tip match\n",
+                     nCount, nStep, nCount > 1 ? nStart + (nCount - 2) * nStep : 0, nBestHeight, nChecked) + strList;
 }
 
 Value getblock(const Array& params, bool fHelp)

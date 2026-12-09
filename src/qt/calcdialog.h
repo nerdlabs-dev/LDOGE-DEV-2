@@ -27,10 +27,14 @@ public:
 private slots:
     void calculate();
     void useMyWallet();
+    void amountEdited();
 
 private:
     Ui::calcDialog *ui;
     WalletModel *model;
+    // The amount is this wallet's stake weight while it is staking: that
+    // weight is already part of the network weight, so don't add it again
+    bool fAmountIsStakingWallet;
 };
 
 #endif // CALCDIALOG_H

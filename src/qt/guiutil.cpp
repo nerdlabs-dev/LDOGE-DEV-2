@@ -543,5 +543,65 @@ void SetBlackThemeQSS(QApplication& app)
                       "QToolBar       { background: rgb(30,32,36); border: none; }");
 }
 
+bool IsDarkTheme(int nTheme)
+{
+    return nTheme == THEME_DARK || nTheme == THEME_LITEDOGE;
+}
+
+// LiteDoge theme: the colours of the coin logo - deep blue starburst, the
+// doge's gold, silver rim
+static void SetLiteDogeThemeQSS(QApplication& app)
+{
+    app.setStyleSheet("QWidget        { background: rgb(9,36,88); }"
+                      "QFrame         { border: none; }"
+                      "QComboBox      { color: rgb(255,255,255); background: rgb(16,56,124); }"
+                      "QComboBox QAbstractItemView::item { color: rgb(255,255,255); }"
+                      "QPushButton    { background: rgb(255,204,0); color: rgb(9,30,72); border: 1px solid rgb(219,221,222); border-radius: 3px; padding: 4px 10px; }"
+                      "QPushButton:hover    { background: rgb(255,221,77); }"
+                      "QPushButton:pressed  { background: rgb(230,170,0); }"
+                      "QPushButton:disabled { background: rgb(96,112,140); color: rgb(170,180,200); }"
+                      "QDoubleSpinBox { background: rgb(16,56,124); color: rgb(255,255,255); border: 1px solid rgb(90,140,220); }"
+                      "QSpinBox       { background: rgb(16,56,124); color: rgb(255,255,255); border: 1px solid rgb(90,140,220); }"
+                      "QLineEdit      { background: rgb(16,56,124); color: rgb(255,255,255); border: 1px solid rgb(90,140,220); }"
+                      "QTextEdit      { background: rgb(16,56,124); color: rgb(255,255,255); }"
+                      "QPlainTextEdit { background: rgb(16,56,124); color: rgb(255,255,255); }"
+                      "QMenuBar       { padding-left: 10px; background: rgb(6,24,62); color: rgb(190,210,240); }"
+                      "QMenuBar::item { background: transparent; color: rgb(190,210,240); }"
+                      "QMenuBar::item:selected { background: rgb(0,78,168); color: rgb(255,255,255); }"
+                      "QMenu          { background: rgb(6,24,62); color: rgb(230,236,248); }"
+                      "QMenu::item:selected { background-color: rgb(2,142,254); }"
+                      "QLabel         { color: rgb(190,210,240); }"
+                      "QScrollBar     { color: rgb(255,255,255); }"
+                      "QCheckBox      { color: rgb(190,210,240); }"
+                      "QRadioButton   { color: rgb(190,210,240); }"
+                      "QGroupBox      { color: rgb(255,204,0); }"
+                      "QTabBar::tab   { color: rgb(190,210,240); border: 1px solid rgb(40,90,170); border-bottom: none; padding: 5px; }"
+                      "QTabBar::tab:selected  { background: rgb(9,36,88); color: rgb(255,204,0); }"
+                      "QTabBar::tab:!selected { background: rgb(6,24,62); margin-top: 2px; }"
+                      "QTabWidget::pane { border: 1px solid rgb(40,90,170); }"
+                      "QToolButton    { background: rgb(6,24,62); color: rgb(150,180,225); border: none; border-left-color: rgb(6,24,62); border-left-style: solid; border-left-width: 6px; margin-top: 10px; margin-bottom: 10px; }"
+                      "QToolButton:checked { color: rgb(255,255,255); border: none; border-left-color: rgb(255,204,0); border-left-style: solid; border-left-width: 6px; }"
+                      "QToolButton:hover { color: rgb(255,255,255); }"
+                      "QProgressBar   { color: rgb(255,255,255); background: rgb(6,24,62); border: 2px solid rgb(219,221,222); border-radius: 3px; }"
+                      "QProgressBar::chunk { background: rgb(2,142,254); }"
+                      "QTreeView::item { background: rgb(9,36,88); color: rgb(230,236,248); }"
+                      "QTreeView::item:selected { background-color: rgb(2,142,254); }"
+                      "QTableView     { background: rgb(13,46,108); color: rgb(230,236,248); gridline-color: rgb(50,96,170); selection-background-color: rgb(2,142,254); }"
+                      "QHeaderView::section { background: rgb(0,78,168); color: rgb(255,255,255); border: none; border-right: 1px solid rgb(50,96,170); padding: 3px; }"
+                      "QToolBar       { background: rgb(6,24,62); border: none; }"
+                      "QStatusBar     { background: rgb(6,24,62); color: rgb(190,210,240); }"
+                      "QToolTip       { background: rgb(6,24,62); color: rgb(255,255,255); border: 1px solid rgb(255,204,0); }");
+}
+
+void ApplyTheme(QApplication& app, int nTheme)
+{
+    switch (nTheme)
+    {
+    case THEME_DARK:     SetBlackThemeQSS(app); break;
+    case THEME_LITEDOGE: SetLiteDogeThemeQSS(app); break;
+    default:             break; // Light: the system's look, no style sheet
+    }
+}
+
 } // namespace GUIUtil
 
