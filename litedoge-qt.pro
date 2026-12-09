@@ -338,6 +338,9 @@ CODECFORTR = UTF-8
 
 # for lrelease/lupdate
 # also add new translations to src/qt/bitcoin.qrc under translations/
+# also add new translations to src/qt/bitcoin.qrc under translations/
+# (languages that are far from complete are kept in src/qt/locale/incomplete/
+# and not built in; see doc/translations.md)
 TRANSLATIONS = $$files(src/qt/locale/bitcoin_*.ts)
 
 isEmpty(QMAKE_LRELEASE) {
@@ -352,6 +355,17 @@ TSQM.output = $$QM_DIR/${QMAKE_FILE_BASE}.qm
 TSQM.commands = $$QMAKE_LRELEASE ${QMAKE_FILE_IN} -qm ${QMAKE_FILE_OUT}
 TSQM.CONFIG = no_link
 QMAKE_EXTRA_COMPILERS += TSQM
+
+# Qt's own buttons and menus (OK/Cancel, Copy/Paste...) for systems without
+# Qt's translations, such as the static Windows build. Kept out of
+# TRANSLATIONS so lupdate doesn't add the wallet's strings to them.
+QT_TRANSLATIONS = $$files($$PWD/src/qt/locale/qt_*.ts)
+QTTSQM.name = lrelease ${QMAKE_FILE_IN}
+QTTSQM.input = QT_TRANSLATIONS
+QTTSQM.output = $$QM_DIR/${QMAKE_FILE_BASE}.qm
+QTTSQM.commands = $$QMAKE_LRELEASE ${QMAKE_FILE_IN} -qm ${QMAKE_FILE_OUT}
+QTTSQM.CONFIG = no_link
+QMAKE_EXTRA_COMPILERS += QTTSQM
 
 # "Other files" to show in Qt Creator
 OTHER_FILES += \
@@ -489,3 +503,5 @@ contains(RELEASE, 1) {
 }
 
 system($$QMAKE_LRELEASE -silent $$_PRO_FILE_)
+# and Qt's own (not in TRANSLATIONS), so the resource file finds them
+system($$QMAKE_LRELEASE -silent $$QT_TRANSLATIONS)

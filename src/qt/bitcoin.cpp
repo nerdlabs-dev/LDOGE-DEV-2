@@ -198,7 +198,10 @@ int main(int argc, char *argv[])
     // - Then load the more specific locale translator
 
     // Load e.g. qt_de.qm
-    if (qtTranslatorBase.load("qt_" + lang, QLibraryInfo::location(QLibraryInfo::TranslationsPath)))
+    // (the wallet carries its own copy for systems without Qt's translations,
+    // such as the static Windows build)
+    if (qtTranslatorBase.load("qt_" + lang, QLibraryInfo::location(QLibraryInfo::TranslationsPath)) ||
+        qtTranslatorBase.load("qt_" + lang, ":/qttranslations/"))
         app.installTranslator(&qtTranslatorBase);
 
     // Load e.g. qt_de_DE.qm

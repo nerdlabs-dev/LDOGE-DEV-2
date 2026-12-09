@@ -123,6 +123,7 @@ jobs:
           PRINT_SCREENSHOTS_BASE64=1 contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots 1280x900
           contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots/small 1024x700
           THEME=1 PRINT_SCREENSHOTS_BASE64=1 contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots/litedoge-theme 1280x900
+          EXTRA_ARGS=-lang=ru PRINT_SCREENSHOTS_BASE64=1 contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots/russian 1280x900
 
       # Translations: refresh the core's _() string list and run lupdate on a
       # copy, then report how much of each language is still untranslated.

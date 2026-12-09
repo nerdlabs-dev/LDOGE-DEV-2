@@ -32,7 +32,8 @@ XVFB=$!
 export DISPLAY=:99
 sleep 2
 
-"$BIN" -datadir="$DATA" -splash=0 -choosedatadir=0 > "$OUT/litedoge-qt.log" 2>&1 &
+# EXTRA_ARGS, e.g. "-lang=ru", is passed to the wallet
+"$BIN" -datadir="$DATA" -splash=0 -choosedatadir=0 ${EXTRA_ARGS:-} > "$OUT/litedoge-qt.log" 2>&1 &
 APP=$!
 
 cleanup() {

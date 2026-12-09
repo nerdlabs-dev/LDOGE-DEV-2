@@ -24,3 +24,17 @@
   5,000 blocks below the tip, with no limit on how many. It first checks every
   checkpoint the wallet already has against the node's chain and refuses if
   any differs.
+
+## Languages
+
+- Twelve complete languages: English, Russian, German, Spanish, French,
+  Brazilian Portuguese, Italian, Dutch, Polish, Turkish, Ukrainian and
+  Simplified Chinese - every string, including everything added in 3.6.1.x.
+  The old community translations are kept; other coins' names left in them
+  (Bitcoin, NovaCoin...) now say LiteDoge.
+- Qt's own buttons and menus (OK, Cancel, Copy, Paste...) are translated
+  too, also in the Windows build.
+- The other 53 languages were mostly unfinished; they are kept in
+  src/qt/locale/incomplete/ and can come back once complete.
+- Translation list refreshed from the current code; CI reports how much each
+  language still lacks. See doc/translations.md.
