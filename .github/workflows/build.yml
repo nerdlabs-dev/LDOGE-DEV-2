@@ -124,6 +124,38 @@ jobs:
           contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots/small 1024x700
           THEME=1 PRINT_SCREENSHOTS_BASE64=1 contrib/ci/gui-screenshots.sh ./litedoge-qt screenshots/litedoge-theme 1280x900
 
+      # Translations: refresh the core's _() string list and run lupdate on a
+      # copy, then report how much of each language is still untranslated.
+      # A commit message containing [lupdate] also prints the refreshed files
+      # (gzip, base64) so they can be committed.
+      - name: Check translations
+        continue-on-error: true
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          sudo apt-get install -y gettext qttools5-dev-tools
+          rm -rf /tmp/i18n && mkdir -p /tmp/i18n && cp -r . /tmp/i18n/src-copy 2>/dev/null || true
+          cd /tmp/i18n/src-copy
+          python3 share/qt/extract_strings_qt.py
+          lupdate -locations relative litedoge-qt.pro 2>&1 | tail -n 70
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for f in sorted(glob.glob('src/qt/locale/bitcoin_*.ts')):
+              root = ET.parse(f).getroot(); total = todo = 0
+              for m in root.iter('message'):
+                  t = m.find('translation')
+                  if t is not None and t.get('type') in ('obsolete', 'vanished'):
+                      continue
+                  total += 1
+                  if t is None or t.get('type') == 'unfinished':
+                      todo += 1
+              print('%-28s %4d strings, %4d untranslated' % (f.split('/')[-1], total, todo))
+          PY
+          if echo "$COMMIT_MSG" | grep -q '\[lupdate\]'; then
+            tar czf /tmp/i18n/i18n.tgz src/qt/bitcoinstrings.cpp src/qt/locale/*.ts
+            echo "=== BEGIN I18N ==="; base64 -w 1000 /tmp/i18n/i18n.tgz; echo "=== END I18N ==="
+          fi
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
