@@ -81,6 +81,9 @@ dialog() {
 dialog '^Options'        10-options alt+s o
 dialog 'Debug window'    12-debug   alt+h d
 dialog '^About LiteDoge' 13-about   alt+h a
+dialog 'Debug window'    14-peers   alt+h d alt+p
+dialog '^Stake Report'   15-stakereport  alt+a s
+dialog '^Interest Estimate' 16-interest  alt+a i
 
 # Whole screen once more, then the window shrunk to its minimum size
 import -window root "$OUT/20-screen.png"
