@@ -1586,7 +1586,7 @@ This label turns red, if the priority is smaller than "medium".
         <message>
             <location line="-306" />
             <source>Stake:</source>
-            <translation>Доля:</translation>
+            <translation>Стейк:</translation>
         </message>
         <message>
             <location line="+38" />
