@@ -443,6 +443,8 @@ LIBS += $$join(BOOST_LIB_PATH,,-L,) $$join(BDB_LIB_PATH,,-L,) $$join(OPENSSL_LIB
 LIBS += -lssl -lcrypto -ldb_cxx$$BDB_LIB_SUFFIX -lz
 # -lgdi32 has to happen after -lcrypto (see  #681)
 windows:LIBS += -lws2_32 -lshlwapi -lmswsock -lole32 -loleaut32 -luuid -lgdi32 -lcrypt32
+# OpenSSL 3 from MSYS2 uses BCryptGenRandom
+windows:LIBS += -lbcrypt
 # boost_system is header-only since Boost 1.69 and newer releases no longer ship
 # the stub library; pass NO_BOOST_SYSTEM_LIB=1 when it doesn't exist.
 !contains(NO_BOOST_SYSTEM_LIB, 1):LIBS += -lboost_system$$BOOST_LIB_SUFFIX
