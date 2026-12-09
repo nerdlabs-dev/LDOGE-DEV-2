@@ -415,7 +415,11 @@ static QWidget* makeToolBarSpacer()
 {
     QWidget* spacer = new QWidget();
     spacer->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
-    spacer->setStyleSheet(fUseBlackTheme ? "QWidget { background: rgb(30,32,36); }" : "QWidget { background: none; }");
+    // Same colour as the toolbar of the theme
+    if (nTheme == GUIUtil::THEME_LITEDOGE)
+        spacer->setStyleSheet("QWidget { background: rgb(6,24,62); }");
+    else
+        spacer->setStyleSheet(fUseBlackTheme ? "QWidget { background: rgb(30,32,36); }" : "QWidget { background: none; }");
     return spacer;
 }
 
