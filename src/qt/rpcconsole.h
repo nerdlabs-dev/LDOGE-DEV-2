@@ -4,17 +4,18 @@
 #include "guiutil.h"
 #include "net.h"
 
-#include "peertablemodel.h"
-
 #include <QDialog>
+#include <vector>
 
 namespace Ui {
     class RPCConsole;
 }
 class ClientModel;
-
-class QItemSelection;
-class CNodeCombinedStats;
+class QTableWidget;
+class QTextBrowser;
+class QLabel;
+class QWidget;
+class QPoint;
 
 /** Local Bitcoin RPC console. */
 class RPCConsole: public QDialog
@@ -38,19 +39,6 @@ public:
 protected:
     virtual bool eventFilter(QObject* obj, QEvent *event);
 
-private:
-    /** show detailed information on ui about selected node */
-    void updateNodeDetail(const CNodeCombinedStats *combinedStats);
-
-    enum ColumnWidths
-    {
-        ADDRESS_COLUMN_WIDTH = 250,
-        MINIMUM_COLUMN_WIDTH = 120
-    };
-
-    /** track the node that we are currently viewing detail on in the peers tab */
-    CNodeCombinedStats detailNodeStats;
-
 private slots:
     void on_lineEdit_returnPressed();
     void on_tabWidget_currentChanged(int index);
@@ -62,11 +50,14 @@ private slots:
     void on_sldGraphRange_valueChanged(int value);
     /** update traffic statistics */
     void updateTrafficStats(quint64 totalBytesIn, quint64 totalBytesOut);
-    void resizeEvent(QResizeEvent *event);
-    void showEvent(QShowEvent *event);
-    void hideEvent(QHideEvent *event);
     /** clear traffic graph */
     void on_btnClearTrafficGraph_clicked();
+    /** Peers tab: reload the peer list (only while the tab is shown) */
+    void refreshPeers();
+    /** Peers tab: show the details of the selected peer */
+    void showPeerDetails();
+    /** Peers tab: right-click menu (Disconnect) */
+    void showPeerMenu(const QPoint &pos);
 
 public slots:
     void clear();
@@ -79,10 +70,6 @@ public slots:
     void browseHistory(int offset);
     /** Scroll console view to end */
     void scrollToEnd();
-    /** Handle selection of peer in peers list */
-    void peerSelected(const QItemSelection &selected, const QItemSelection &deselected);
-    /** Handle updated peer information */
-    void peerLayoutChanged();
 signals:
     // For RPC command executor
     void stopExecutor();
@@ -97,7 +84,17 @@ private:
     QStringList history;
     int historyPtr;
 
+    // Peers tab (built in code, like FlapX's: a sortable table on top, the
+    // selected peer's details underneath, right-click to disconnect)
+    QWidget *peersTab;
+    QTableWidget *peerTable;
+    QTextBrowser *peerDetails;
+    QLabel *peerSummary;
+    std::vector<CNodeStats> *peerStats;
+    QString selectedPeer;
+
     void startExecutor();
+    void setupPeersTab();
 };
 
 #endif // RPCCONSOLE_H

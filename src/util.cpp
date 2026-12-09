@@ -1198,6 +1198,26 @@ void runCommand(std::string strCommand)
         LogPrintf("runCommand error: system(%s) returned %d\n", strCommand, nErr);
 }
 
+#if defined(WIN32)
+#include <malloc.h>     // _heapmin
+#elif defined(__GLIBC__)
+#include <malloc.h>     // malloc_trim
+#elif defined(MAC_OSX)
+#include <malloc/malloc.h>
+#endif
+
+void ReleaseFreeMemory()
+{
+#if defined(WIN32)
+    _heapmin();                              // the C runtime's heap
+    HeapCompact(GetProcessHeap(), 0);        // and the process heap
+#elif defined(__GLIBC__)
+    malloc_trim(0);
+#elif defined(MAC_OSX)
+    malloc_zone_pressure_relief(NULL, 0);
+#endif
+}
+
 void RenameThread(const char* name)
 {
 #if defined(PR_SET_NAME)

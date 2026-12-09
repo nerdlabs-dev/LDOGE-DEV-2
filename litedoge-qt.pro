@@ -1,6 +1,6 @@
 TEMPLATE = app
 TARGET = litedoge-qt
-VERSION = 3.6.1.1
+VERSION = 3.6.1.2
 INCLUDEPATH += src src/json src/qt
 QT += network
 DEFINES += ENABLE_WALLET
@@ -214,10 +214,12 @@ HEADERS += src/qt/bitcoingui.h \
     src/protocol.h \
     src/qt/notificator.h \
     src/qt/paymentserver.h \
-    src/qt/peertablemodel.h \
     src/allocators.h \
     src/ui_interface.h \
     src/qt/rpcconsole.h \
+    src/stakereport.h \
+    src/qt/stakereportdialog.h \
+    src/qt/calcdialog.h \
     src/version.h \
     src/netbase.h \
     src/clientversion.h \
@@ -280,6 +282,9 @@ SOURCES += src/qt/bitcoin.cpp src/qt/bitcoingui.cpp \
     src/rpcnet.cpp \
     src/rpcmining.cpp \
     src/rpcwallet.cpp \
+    src/stakereport.cpp \
+    src/qt/stakereportdialog.cpp \
+    src/qt/calcdialog.cpp \
     src/rpcblockchain.cpp \
     src/rpcrawtransaction.cpp \
     src/timedata.cpp \
@@ -294,7 +299,6 @@ SOURCES += src/qt/bitcoin.cpp src/qt/bitcoingui.cpp \
     src/protocol.cpp \
     src/qt/notificator.cpp \
     src/qt/paymentserver.cpp \
-    src/qt/peertablemodel.cpp \
     src/qt/rpcconsole.cpp \
     src/noui.cpp \
     src/kernel.cpp \
@@ -320,6 +324,8 @@ FORMS += \
     src/qt/forms/sendcoinsentry.ui \
     src/qt/forms/askpassphrasedialog.ui \
     src/qt/forms/rpcconsole.ui \
+    src/qt/forms/stakereportdialog.ui \
+    src/qt/forms/calcdialog.ui \
     src/qt/forms/optionsdialog.ui
 
 contains(USE_QRCODE, 1) {

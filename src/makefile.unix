@@ -146,6 +146,7 @@ ifeq (${USE_WALLET}, 1)
         obj/rpcdump.o \
         obj/rpcmining.o \
         obj/rpcwallet.o \
+        obj/stakereport.o \
         obj/wallet.o \
         obj/walletdb.o
 endif

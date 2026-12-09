@@ -86,12 +86,17 @@ Value getpeerinfo(const Array& params, bool fHelp)
         obj.push_back(Pair("bytesrecv", (int64_t)stats.nRecvBytes));
         obj.push_back(Pair("conntime", (int64_t)stats.nTimeConnected));
         obj.push_back(Pair("pingtime", stats.dPingTime));
+        if (stats.dMinPing > 0.0)
+            obj.push_back(Pair("minping", stats.dMinPing));
         if (stats.dPingWait > 0.0)
             obj.push_back(Pair("pingwait", stats.dPingWait));
         obj.push_back(Pair("version", stats.nVersion));
         obj.push_back(Pair("subver", stats.strSubVer));
         obj.push_back(Pair("inbound", stats.fInbound));
         obj.push_back(Pair("startingheight", stats.nStartingHeight));
+        // highest block the peer has sent or announced (startingheight never
+        // changes after connecting)
+        obj.push_back(Pair("currentheight", stats.nKnownHeight));
         obj.push_back(Pair("banscore", stats.nMisbehavior));
         obj.push_back(Pair("syncnode", stats.fSyncNode));
 
@@ -99,6 +104,33 @@ Value getpeerinfo(const Array& params, bool fHelp)
     }
 
     return ret;
+}
+
+Value disconnectnode(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() != 1)
+        throw runtime_error(
+            "disconnectnode <node>\n"
+            "Disconnects from a connected peer. <node> is its address as getpeerinfo\n"
+            "shows it (\"addr\", e.g. <ip>:17014), or just its IP address.");
+
+    string strNode = params[0].get_str();
+    bool fFound = false;
+    {
+        LOCK(cs_vNodes);
+        BOOST_FOREACH(CNode* pnode, vNodes)
+        {
+            if (pnode->addrName == strNode || pnode->addr.ToStringIPPort() == strNode ||
+                pnode->addr.ToStringIP() == strNode)
+            {
+                pnode->fDisconnect = true;
+                fFound = true;
+            }
+        }
+    }
+    if (!fFound)
+        throw JSONRPCError(RPC_CLIENT_NODE_NOT_CONNECTED, "Node not found in connected nodes");
+    return Value::null;
 }
 
 Value addnode(const Array& params, bool fHelp)

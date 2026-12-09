@@ -58,8 +58,19 @@ static const int SYNC_STALLS_BEFORE_SWITCH = 2;
 static const int SYNC_HEIGHT_SLACK = 1000;
 /** Move off a sync peer that has run out of blocks when another peer is at least this far ahead */
 static const int SYNC_SWITCH_MARGIN = 100;
-/** Default for -maxorphanblocks, maximum number of orphan blocks kept in memory */
-static const unsigned int DEFAULT_MAX_ORPHAN_BLOCKS = 40;
+/** Default for -maxorphanblocksmib: megabytes of blocks that arrived before
+ *  their parent kept in memory (was a count of 40 blocks, too few for a
+ *  500-block sync batch) */
+static const int64_t DEFAULT_MAX_ORPHAN_BLOCKS_MIB = 40;
+/** Peers at or above this client version send 500 blocks per getblocks
+ *  (3.6.1.0 and older send 50), so blocks are downloaded from them first */
+static const int MIN_SYNC_PEER_VERSION = 3060101;
+/** While we are this many blocks behind the height our peers agree on, we
+ *  don't hand out blocks (getblocks), so our own download goes faster */
+static const int CATCHING_UP_BLOCKS = 144;
+/** An announcement of at least this many blocks from the sync peer is a
+ *  download batch (the answer to getblocks), not news of a new block */
+static const unsigned int SYNC_PREFETCH_MIN_BATCH = 10;
 /** The maximum number of entries in an 'inv' protocol message */
 static const unsigned int MAX_INV_SZ = 50000;
 /** Fees smaller than this (in satoshi) are considered zero fee (for transaction creation) */
@@ -169,6 +180,8 @@ bool CheckProofOfWork(uint256 hash, unsigned int nBits);
 unsigned int GetNextTargetRequired(const CBlockIndex* pindexLast, bool fProofOfStake);
 int64_t GetProofOfWorkReward(int height, int64_t nFees);
 int64_t GetProofOfStakeReward(int64_t nCoinAge, int64_t nFees);
+/** Fixed proof-of-stake block reward (no fees) at a height */
+int64_t GetProofOfStakeSubsidy(int nHeight);
 unsigned int ComputeMinWork(unsigned int nBase, int64_t nTime);
 unsigned int ComputeMinStake(unsigned int nBase, int64_t nTime, unsigned int nBlockTime);
 bool IsInitialBlockDownload();
@@ -1237,6 +1250,12 @@ public:
     CBlockLocator(const std::vector<uint256>& vHaveIn)
     {
         vHave = vHaveIn;
+    }
+
+    /** Put a block in front of the list: the first block the peer should look for */
+    void PushFront(const uint256& hashBlock)
+    {
+        vHave.insert(vHave.begin(), hashBlock);
     }
 
     IMPLEMENT_SERIALIZE

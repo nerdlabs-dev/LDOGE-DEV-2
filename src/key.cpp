@@ -9,6 +9,8 @@
 
 #include "key.h"
 
+#include <string.h>
+
 #if OPENSSL_VERSION_NUMBER < 0x10100000L
     void ECDSA_SIG_get0(const ECDSA_SIG *sig, const BIGNUM **pr, const BIGNUM **ps)
     {
@@ -17,7 +19,140 @@
         if (ps != NULL)
             *ps = sig->s;
     }
+    static int ECDSA_SIG_set0(ECDSA_SIG *sig, BIGNUM *r, BIGNUM *s)
+    {
+        if (r == NULL || s == NULL)
+            return 0;
+        BN_clear_free(sig->r);
+        BN_clear_free(sig->s);
+        sig->r = r;
+        sig->s = s;
+        return 1;
+    }
 #endif
+
+// Read r and s from a DER-ish ECDSA signature the way Bitcoin does
+// (ecdsa_signature_parse_der_lax, from libsecp256k1's contrib): lengths and
+// tags are checked only as far as needed to find the two numbers, leading
+// zeroes are skipped, and anything after them is ignored. A number longer
+// than 32 bytes gives r = s = 0, which never verifies. Returns false only if
+// the two numbers can't be found at all.
+static bool ParseDERSignatureLax(const std::vector<unsigned char>& vchSig, unsigned char *r32, unsigned char *s32)
+{
+    const unsigned char *input = vchSig.empty() ? NULL : &vchSig[0];
+    size_t inputlen = vchSig.size();
+    size_t rpos, rlen, spos, slen;
+    size_t pos = 0;
+    size_t lenbyte;
+    bool fOverflow = false;
+
+    memset(r32, 0, 32);
+    memset(s32, 0, 32);
+
+    // Sequence tag byte
+    if (pos == inputlen || input[pos] != 0x30)
+        return false;
+    pos++;
+
+    // Sequence length bytes
+    if (pos == inputlen)
+        return false;
+    lenbyte = input[pos++];
+    if (lenbyte & 0x80) {
+        lenbyte -= 0x80;
+        if (lenbyte > inputlen - pos)
+            return false;
+        pos += lenbyte;
+    }
+
+    // Integer tag byte for R
+    if (pos == inputlen || input[pos] != 0x02)
+        return false;
+    pos++;
+
+    // Integer length for R
+    if (pos == inputlen)
+        return false;
+    lenbyte = input[pos++];
+    if (lenbyte & 0x80) {
+        lenbyte -= 0x80;
+        if (lenbyte > inputlen - pos)
+            return false;
+        while (lenbyte > 0 && input[pos] == 0) {
+            pos++;
+            lenbyte--;
+        }
+        if (lenbyte >= sizeof(size_t))
+            return false;
+        rlen = 0;
+        while (lenbyte > 0) {
+            rlen = (rlen << 8) + input[pos];
+            pos++;
+            lenbyte--;
+        }
+    } else {
+        rlen = lenbyte;
+    }
+    if (rlen > inputlen - pos)
+        return false;
+    rpos = pos;
+    pos += rlen;
+
+    // Integer tag byte for S
+    if (pos == inputlen || input[pos] != 0x02)
+        return false;
+    pos++;
+
+    // Integer length for S
+    if (pos == inputlen)
+        return false;
+    lenbyte = input[pos++];
+    if (lenbyte & 0x80) {
+        lenbyte -= 0x80;
+        if (lenbyte > inputlen - pos)
+            return false;
+        while (lenbyte > 0 && input[pos] == 0) {
+            pos++;
+            lenbyte--;
+        }
+        if (lenbyte >= sizeof(size_t))
+            return false;
+        slen = 0;
+        while (lenbyte > 0) {
+            slen = (slen << 8) + input[pos];
+            pos++;
+            lenbyte--;
+        }
+    } else {
+        slen = lenbyte;
+    }
+    if (slen > inputlen - pos)
+        return false;
+    spos = pos;
+
+    // Ignore leading zeroes in R and S
+    while (rlen > 0 && input[rpos] == 0) {
+        rlen--;
+        rpos++;
+    }
+    while (slen > 0 && input[spos] == 0) {
+        slen--;
+        spos++;
+    }
+
+    // Copy R and S, right-aligned in 32 bytes
+    if (rlen > 32 || slen > 32)
+        fOverflow = true;
+    if (!fOverflow) {
+        memcpy(r32 + 32 - rlen, input + rpos, rlen);
+        memcpy(s32 + 32 - slen, input + spos, slen);
+    } else {
+        memset(r32, 0, 32);   // an invalid signature, not a parse failure
+        memset(s32, 0, 32);
+    }
+    return true;
+}
+
 
 // anonymous namespace with local implementation code (OpenSSL interaction)
 namespace {
@@ -244,20 +379,29 @@ public:
     }
 
     bool Verify(const uint256 &hash, const std::vector<unsigned char>& vchSig) {
-		 // New versions of OpenSSL will reject non-canonical DER signatures. de/re-serialize first.
-		unsigned char *norm_der = NULL;
-		ECDSA_SIG *norm_sig = ECDSA_SIG_new();
-		const unsigned char* sigptr = &vchSig[0];
-		d2i_ECDSA_SIG(&norm_sig, &sigptr, vchSig.size());
-		int derlen = i2d_ECDSA_SIG(norm_sig, &norm_der);
-		ECDSA_SIG_free(norm_sig);
-		if (derlen <= 0)
-			return false;
-
-		// -1 = error, 0 = bad sig, 1 = good
-		bool ret = ECDSA_verify(0, (unsigned char*)&hash, sizeof(hash), norm_der, derlen, pkey) == 1;
-		OPENSSL_free(norm_der);
-		return ret;
+        // OpenSSL 1.0.1k and later reject signatures that aren't encoded in
+        // strict DER (d2i_ECDSA_SIG fails on them, so the old "de/re-serialize
+        // first" trick rejected them), but signatures in blocks
+        // don't have to be strict, and wallets built on older OpenSSL accept
+        // them. Checking them strictly would let one such signature split new
+        // wallets from old ones (as in Bitcoin's CVE-2014-8275). So read r and
+        // s with the same lenient parser Bitcoin uses, and verify those.
+        unsigned char r32[32], s32[32];
+        if (!ParseDERSignatureLax(vchSig, r32, s32))
+            return false;
+        ECDSA_SIG *sig = ECDSA_SIG_new();
+        BIGNUM *r = BN_bin2bn(r32, 32, NULL);
+        BIGNUM *s = BN_bin2bn(s32, 32, NULL);
+        if (sig == NULL || r == NULL || s == NULL || !ECDSA_SIG_set0(sig, r, s)) {
+            BN_free(r);
+            BN_free(s);
+            ECDSA_SIG_free(sig);
+            return false;
+        }
+        // -1 = error, 0 = bad sig, 1 = good
+        bool fOk = ECDSA_do_verify((unsigned char*)&hash, sizeof(hash), sig, pkey) == 1;
+        ECDSA_SIG_free(sig);
+        return fOk;
     }
 
     bool SignCompact(const uint256 &hash, unsigned char *p64, int &rec) {
@@ -301,14 +445,22 @@ public:
     // (the signature is a valid signature of the given data for that key)
     bool Recover(const uint256 &hash, const unsigned char *p64, int rec)
     {
-        BIGNUM *s = 0;
-        BIGNUM *r = 0;
-        if (rec<0 || rec>=3)
+        // Valid recovery ids are 0-3 (was rec >= 3)
+        if (rec<0 || rec>=4)
             return false;
+        // OpenSSL 1.1+ creates an ECDSA_SIG with no r and s: make them and
+        // hand them over. (Reading them with ECDSA_SIG_get0 and filling them
+        // in, as before, gave BN_bin2bn NULL, so the numbers went nowhere and
+        // recovering a key - verifymessage - failed on modern OpenSSL.)
         ECDSA_SIG *sig = ECDSA_SIG_new();
-	ECDSA_SIG_get0(sig, (const BIGNUM **)&r, (const BIGNUM **)&s);
-        BN_bin2bn(&p64[0],  32, r);
-        BN_bin2bn(&p64[32], 32, s);
+        BIGNUM *r = BN_bin2bn(&p64[0],  32, NULL);
+        BIGNUM *s = BN_bin2bn(&p64[32], 32, NULL);
+        if (sig == NULL || r == NULL || s == NULL || !ECDSA_SIG_set0(sig, r, s)) {
+            BN_free(r);
+            BN_free(s);
+            ECDSA_SIG_free(sig);
+            return false;
+        }
         bool ret = ECDSA_SIG_recover_key_GFp(pkey, sig, (unsigned char*)&hash, sizeof(hash), rec, 0) == 1;
         ECDSA_SIG_free(sig);
         return ret;

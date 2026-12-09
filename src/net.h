@@ -46,8 +46,11 @@ CNode* FindNode(const std::string& addrName);
 CNode* FindNode(const CService& ip);
 CNode* ConnectNode(CAddress addrConnect, const char *strDest = NULL);
 void MapPort(bool fUseUPnP);
-/** Highest block height any connected peer is known to have (-1 if none) */
+/** The chain height our peers agree on: the tallest height two peers in
+ *  different networks report (a lone outlier doesn't count); -1 if none */
 int GetBestPeerHeight();
+/** Well behind the height peers agree on: we don't hand out blocks meanwhile */
+extern bool fCatchingUp;
 /** Is this the peer we're downloading the chain from? */
 bool IsSyncNode(const CNode* pnode);
 /** Stop downloading from this peer and pick another (it's skipped for nSeconds) */
@@ -133,12 +136,14 @@ public:
     std::string strSubVer;
     bool fInbound;
     int nStartingHeight;
+    int nKnownHeight;
     int nMisbehavior;
     uint64_t nSendBytes;
     uint64_t nRecvBytes;
     bool fSyncNode;
     double dPingTime;
     double dPingWait;
+    double dMinPing;
     std::string addrLocal;
 };
 
@@ -245,6 +250,13 @@ public:
     CBlockIndex* pindexLastGetBlocksBegin;
     uint256 hashLastGetBlocksEnd;
     int64_t nLastGetBlocksTime; // when we last sent this peer a getblocks request
+    // Sync look-ahead (see PushGetBlocksAfter in main.cpp): the last block of
+    // each batch this peer announced whose blocks we haven't finished
+    // processing, oldest first, and the block we last asked it to continue from
+    std::deque<uint256> vSyncBatchEnds;
+    uint256 hashPrefetchFrom;
+    void ResetBlockPrefetch() { vSyncBatchEnds.clear(); hashPrefetchFrom = 0; }
+    int nSyncReleases;          // times we gave up downloading from this peer
     int nSyncStalls;            // stall watchdog firings in a row at the same height
     int nSyncStallHeight;       // our height at the last firing
     int64_t nSyncAvoidUntil;    // don't pick this peer to sync from before this time
@@ -273,6 +285,9 @@ public:
     int64_t nPingUsecStart;
     // Last measured round-trip time.
     int64_t nPingUsecTime;
+    // Best (lowest) round-trip time measured: the peer's real distance. The
+    // latest ping waits behind every block queued ahead of it.
+    int64_t nMinPingUsecTime;
     // Whether a ping is requested.
     bool fPingQueued;
 
@@ -303,6 +318,8 @@ public:
         pindexLastGetBlocksBegin = 0;
         hashLastGetBlocksEnd = 0;
         nLastGetBlocksTime = 0;
+        hashPrefetchFrom = 0;
+        nSyncReleases = 0;
         nSyncStalls = 0;
         nSyncStallHeight = -1;
         nSyncAvoidUntil = 0;
@@ -316,6 +333,7 @@ public:
         nPingNonceSent = 0;
         nPingUsecStart = 0;
         nPingUsecTime = 0;
+        nMinPingUsecTime = 0;
         fPingQueued = false;
 
         // Be shy and don't send version until we hear
@@ -722,6 +740,8 @@ public:
     CAddrDB();
     bool Write(const CAddrMan& addr);
     bool Read(CAddrMan& addr);
+    /** Delete peers.dat.XXXX temp files an interrupted save left behind */
+    static void RemoveLeftoverTempFiles();
 };
 
 #endif

@@ -5,17 +5,19 @@
 
 Enable Proof of work again, Make rewards up to 18 coins per P.O.W. Block, Electrum Wallet, make buildable on all systems
 
-# Modern branch (3.6.1.1)
+# Modern branch (3.6.1.2)
 
 The `modern` branch builds on current Linux and Windows and fixes syncing and staking problems in 3.6.1.0.
-GitHub Actions builds `litedoge-qt` for Linux (x86_64) and a single self-contained `litedoge-qt.exe` for Windows on every push; download them from the run's Artifacts.
+GitHub Actions builds `litedoge-qt` for Linux (x86_64) and a single self-contained `litedoge-qt.exe` for Windows on every push; download them from the run's Artifacts. Every push to `modern` also updates the GitHub release for the current version (zipped Linux and Windows wallets).
 
-What changed for users:
+What changed for users (3.6.1.2 on top of 3.6.1.1: see [doc/release-notes-3.6.1.2.md](doc/release-notes-3.6.1.2.md)):
 
 - **Staking**: the staking thread no longer quits for good if the wallet is unlocked (or not encrypted) while it is still syncing.
-- **Syncing**: a stalled sync asks again after 60 seconds and moves to another peer if it stays stuck; the tallest peers are used first; 3.6.1.1 nodes send 500 blocks per request (3.6.1.0 sent 50); a repeated request is answered in full; much less work per block.
+- **Syncing**: blocks are downloaded 500 at a time, and the next 500 are already on their way while the current ones are checked. Blocks are taken from 3.6.1.1+ nodes first, then the closest (lowest ping) node; a node far taller than everyone else is ignored. A stalled sync asks again after 60 seconds and moves to another peer if it stays stuck. Blocks that arrive early are kept (up to 40 MB) instead of thrown away. While well behind, the wallet stops serving blocks to others so its own download goes faster.
 - **Block files** are kept in a `chain` folder in the data directory and roll over at 25 MiB. Block files from older versions are moved there automatically on the first start, no resync needed.
-- **Database cache** defaults to 100 MB (`-dbcache`).
+- **Database cache** defaults to 100 MB (`-dbcache`); the wallet file has its own cache (`-walletcache`, 25 MB).
+- **Peers tab** (Help > Debug window): a readable, sortable table with each peer's version, height, ping and traffic, details underneath, and right-click to disconnect a peer. `disconnectnode` RPC.
+- **APR Tracking** menu: Stake Report (what the wallet earned per day and over 24 hours, 7, 30 and 365 days; also the `getstakereport` RPC) and Interest Estimate (what an amount earns at the current network weight and block reward).
 - The wallet learns its public IP address from its peers (no IP lookup website), so it can advertise itself.
 - The status bar shows the current block height, and while syncing the speed (blocks/s) and the time left.
 - The IRC page opens #litedoge on Libera Chat in your browser (build with `qmake USE_WEBKIT=1` for the old embedded browser).

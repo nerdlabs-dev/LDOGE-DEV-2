@@ -3,7 +3,6 @@
 
 #include "clientmodel.h"
 #include "guiutil.h"
-#include "peertablemodel.h"
 
 #include "main.h"
 #include "util.h"
@@ -16,6 +15,16 @@
 #include <QKeyEvent>
 #include <QUrl>
 #include <QScrollBar>
+#include <QTimer>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QTextBrowser>
+#include <QHeaderView>
+#include <QSplitter>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QMenu>
+#include <QAction>
 
 #include <openssl/crypto.h>
 #include <db_cxx.h>
@@ -37,6 +46,32 @@ const int CONSOLE_HISTORY = 50;
 const QSize ICON_SIZE(24, 24);
 
 const int INITIAL_TRAFFIC_GRAPH_MINS = 30;
+
+// Peers tab refresh interval (only while the tab is shown)
+static const int PEER_REFRESH_MS = 2000;
+
+enum PeerColumn { PC_ADDRESS, PC_DIRECTION, PC_VERSION, PC_HEIGHT, PC_PING, PC_SENT, PC_RECV, PC_COUNT };
+
+/** Table cell that sorts by a number stored in Qt::UserRole when there is one,
+ * so "1.2 MB" sorts after "900 KB" */
+class PeerItem : public QTableWidgetItem
+{
+public:
+    explicit PeerItem(const QString &text) : QTableWidgetItem(text) {}
+    PeerItem(const QString &text, double sortKey) : QTableWidgetItem(text) { setData(Qt::UserRole, sortKey); }
+    bool operator<(const QTableWidgetItem &other) const
+    {
+        QVariant a = data(Qt::UserRole), b = other.data(Qt::UserRole);
+        if (a.isValid() && b.isValid())
+            return a.toDouble() < b.toDouble();
+        return QTableWidgetItem::operator<(other);
+    }
+};
+
+static QString MutedColor()
+{
+    return QApplication::palette().color(QPalette::Disabled, QPalette::Text).name();
+}
 
 const struct {
     const char *url;
@@ -205,11 +240,14 @@ void RPCExecutor::request(const QString &command)
 RPCConsole::RPCConsole(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::RPCConsole),
-    historyPtr(0)
+    clientModel(0),
+    historyPtr(0),
+    peersTab(0),
+    peerTable(0),
+    peerDetails(0),
+    peerSummary(0),
+    peerStats(new std::vector<CNodeStats>())
 {
-    detailNodeStats = CNodeCombinedStats();
-    detailNodeStats.nodestats.nodeid = -1;
-
     ui->setupUi(this);
     int major = 0;
     int minor = 0;
@@ -239,7 +277,11 @@ RPCConsole::RPCConsole(QWidget *parent) :
 #endif
     startExecutor();
     setTrafficGraphRange(INITIAL_TRAFFIC_GRAPH_MINS);
-    ui->detailWidget->hide();
+
+    setupPeersTab();
+    QTimer *peerTimer = new QTimer(this);
+    connect(peerTimer, SIGNAL(timeout()), this, SLOT(refreshPeers()));
+    peerTimer->start(PEER_REFRESH_MS);
 
     clear();
 }
@@ -247,6 +289,7 @@ RPCConsole::RPCConsole(QWidget *parent) :
 RPCConsole::~RPCConsole()
 {
     emit stopExecutor();
+    delete peerStats;
     delete ui;
 }
 
@@ -300,22 +343,6 @@ void RPCConsole::setClientModel(ClientModel *model)
 
         updateTrafficStats(model->getTotalBytesRecv(), model->getTotalBytesSent());
         connect(model, SIGNAL(bytesChanged(quint64,quint64)), this, SLOT(updateTrafficStats(quint64, quint64)));
-
-         // set up peer table
-        ui->peerWidget->setModel(model->getPeerTableModel());
-        ui->peerWidget->verticalHeader()->hide();
-        ui->peerWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        ui->peerWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
-        ui->peerWidget->setSelectionMode(QAbstractItemView::SingleSelection);
-        ui->peerWidget->setColumnWidth(PeerTableModel::Address, ADDRESS_COLUMN_WIDTH);
-
-        // connect the peerWidget's selection model to our peerSelected() handler
-        QItemSelectionModel *peerSelectModel = ui->peerWidget->selectionModel();
-        connect(peerSelectModel,
-                SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)),
-                this,
-                SLOT(peerSelected(const QItemSelection &, const QItemSelection &)));
-        connect(model->getPeerTableModel(), SIGNAL(layoutChanged()), this, SLOT(peerLayoutChanged()));
 
         // Provide initial values
         ui->clientVersion->setText(model->formatFullVersion());
@@ -467,6 +494,10 @@ void RPCConsole::on_tabWidget_currentChanged(int index)
     {
         ui->lineEdit->setFocus();
     }
+    else if(peersTab && ui->tabWidget->widget(index) == peersTab)
+    {
+        refreshPeers();
+    }
 }
 
 void RPCConsole::on_openDebugLogfileButton_clicked()
@@ -517,141 +548,196 @@ void RPCConsole::updateTrafficStats(quint64 totalBytesIn, quint64 totalBytesOut)
     ui->lblBytesOut->setText(FormatBytes(totalBytesOut));
 }
 
-void RPCConsole::peerSelected(const QItemSelection &selected, const QItemSelection &deselected)
+void RPCConsole::setupPeersTab()
 {
-    if (selected.indexes().isEmpty())
-        return;
+    peersTab = new QWidget();
+    QVBoxLayout *layout = new QVBoxLayout(peersTab);
 
-    const CNodeCombinedStats *stats = clientModel->getPeerTableModel()->getNodeStats(selected.indexes().first().row());
+    peerSummary = new QLabel();
+    layout->addWidget(peerSummary);
 
-    if (stats)
-    {
-        detailNodeStats.nodestats.nodeid = stats->nodestats.nodeid;
-        updateNodeDetail(stats);
-        ui->detailWidget->show();
-        ui->detailWidget->setDisabled(false);
-    }
+    QSplitter *splitter = new QSplitter(Qt::Vertical);
+    peerTable = new QTableWidget(0, PC_COUNT);
+    peerTable->setHorizontalHeaderLabels(QStringList() << tr("Address") << tr("Direction") << tr("Version")
+                                         << tr("Height") << tr("Ping") << tr("Sent") << tr("Received"));
+    peerTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    peerTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    peerTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    peerTable->setAlternatingRowColors(true);
+    peerTable->setShowGrid(false);
+    peerTable->verticalHeader()->hide();
+    peerTable->setSortingEnabled(true);
+    peerTable->sortByColumn(PC_DIRECTION, Qt::AscendingOrder);
+#if QT_VERSION >= 0x050000
+    peerTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    peerTable->horizontalHeader()->setSectionResizeMode(PC_ADDRESS, QHeaderView::Stretch);
+#else
+    peerTable->horizontalHeader()->setResizeMode(QHeaderView::ResizeToContents);
+    peerTable->horizontalHeader()->setResizeMode(PC_ADDRESS, QHeaderView::Stretch);
+#endif
+    connect(peerTable, SIGNAL(itemSelectionChanged()), this, SLOT(showPeerDetails()));
+    peerTable->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(peerTable, SIGNAL(customContextMenuRequested(QPoint)), this, SLOT(showPeerMenu(QPoint)));
+    splitter->addWidget(peerTable);
+
+    peerDetails = new QTextBrowser();
+    peerDetails->setOpenLinks(false);
+    peerDetails->setHtml("<p style='color:" + MutedColor() + "'>" + tr("Select a peer to see its details. Right-click a peer to disconnect it.") + "</p>");
+    splitter->addWidget(peerDetails);
+    splitter->setStretchFactor(0, 3);
+    splitter->setStretchFactor(1, 2);
+    layout->addWidget(splitter);
+
+    ui->tabWidget->addTab(peersTab, tr("&Peers"));
 }
 
-void RPCConsole::peerLayoutChanged()
+void RPCConsole::refreshPeers()
 {
-    const CNodeCombinedStats *stats = NULL;
-    bool fUnselect = false, fReselect = false, fDisconnected = false;
-
-    if (detailNodeStats.nodestats.nodeid == -1)
-        // no node selected yet
+    if (!isVisible() || ui->tabWidget->currentWidget() != peersTab)
         return;
 
-    // find the currently selected row
-    int selectedRow;
-    QModelIndexList selectedModelIndex = ui->peerWidget->selectionModel()->selectedIndexes();
-    if (selectedModelIndex.isEmpty())
-        selectedRow = -1;
-    else
-        selectedRow = selectedModelIndex.first().row();
-
-    // check if our detail node has a row in the table (it may not necessarily
-    // be at selectedRow since its position can change after a layout change)
-    int detailNodeRow = clientModel->getPeerTableModel()->getRowByNodeId(detailNodeStats.nodestats.nodeid);
-
-    if (detailNodeRow < 0)
+    std::vector<CNodeStats> vstats;
     {
-        // detail node dissapeared from table (node disconnected)
-        fUnselect = true;
-        fDisconnected = true;
-        detailNodeStats.nodestats.nodeid = 0;
-    }
-    else
-    {
-        if (detailNodeRow != selectedRow)
+        // Don't make the GUI wait for the network thread; try again next time
+        TRY_LOCK(cs_vNodes, lockNodes);
+        if (!lockNodes)
+            return;
+        vstats.reserve(vNodes.size());
+        BOOST_FOREACH(CNode* pnode, vNodes)
         {
-            // detail node moved position
-            fUnselect = true;
-            fReselect = true;
+            CNodeStats stats;
+            pnode->copyStats(stats);
+            vstats.push_back(stats);
         }
-
-        // get fresh stats on the detail node.
-        stats = clientModel->getPeerTableModel()->getNodeStats(detailNodeRow);
     }
+    peerStats->swap(vstats);
 
-    if (fUnselect && selectedRow >= 0)
+    int nInbound = 0;
+    BOOST_FOREACH(const CNodeStats& stats, *peerStats)
+        if (stats.fInbound) nInbound++;
+    peerSummary->setText(tr("%n peer(s): ", "", (int)peerStats->size()) +
+                         tr("%1 outbound, %2 inbound").arg(peerStats->size() - nInbound).arg(nInbound));
+
+    QString keep = selectedPeer;
+    peerTable->blockSignals(true);
+    peerTable->setSortingEnabled(false);
+    peerTable->clearContents();
+    peerTable->setRowCount(peerStats->size());
+    int nRow = 0;
+    BOOST_FOREACH(const CNodeStats& stats, *peerStats)
     {
-        ui->peerWidget->selectionModel()->select(QItemSelection(selectedModelIndex.first(), selectedModelIndex.last()),
-                                                 QItemSelectionModel::Deselect);
-    }
+        QString subver = QString::fromStdString(stats.strSubVer);
+        subver.remove('/');
+        QString direction = stats.fInbound ? tr("Inbound") : tr("Outbound");
+        if (stats.fSyncNode)
+            direction += tr(" (sync)");
+        // The best ping measured: the peer's real distance. The latest ping can
+        // read a minute or more while blocks queued ahead of it are processed.
+        double fPing = stats.dMinPing > 0 ? stats.dMinPing : (stats.dPingTime > 0 ? stats.dPingTime : stats.dPingWait);
 
-    if (fReselect)
+        peerTable->setItem(nRow, PC_ADDRESS, new PeerItem(QString::fromStdString(stats.addrName)));
+        peerTable->setItem(nRow, PC_DIRECTION, new PeerItem(direction, stats.fInbound ? 1 : 0));
+        peerTable->setItem(nRow, PC_VERSION, new PeerItem(subver.isEmpty() ? QString::number(stats.nVersion) : subver));
+        peerTable->setItem(nRow, PC_HEIGHT, new PeerItem(stats.nKnownHeight >= 0 ? QString::number(stats.nKnownHeight) : tr("unknown"), stats.nKnownHeight));
+        peerTable->setItem(nRow, PC_PING, new PeerItem(fPing > 0 ? tr("%1 ms").arg((int)(fPing * 1000)) : QString("-"), fPing > 0 ? fPing : 1e9));
+        peerTable->setItem(nRow, PC_SENT, new PeerItem(FormatBytes(stats.nSendBytes), (double)stats.nSendBytes));
+        peerTable->setItem(nRow, PC_RECV, new PeerItem(FormatBytes(stats.nRecvBytes), (double)stats.nRecvBytes));
+        for (int c = PC_DIRECTION; c < PC_COUNT; c++)
+            if (c != PC_VERSION && peerTable->item(nRow, c))
+                peerTable->item(nRow, c)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        nRow++;
+    }
+    peerTable->setSortingEnabled(true);
+
+    // Keep the same peer selected across refreshes
+    for (int r = 0; r < peerTable->rowCount(); r++)
+        if (peerTable->item(r, PC_ADDRESS) && peerTable->item(r, PC_ADDRESS)->text() == keep)
+            peerTable->selectRow(r);
+    peerTable->blockSignals(false);
+    showPeerDetails();
+}
+
+void RPCConsole::showPeerDetails()
+{
+    QList<QTableWidgetItem*> sel = peerTable->selectedItems();
+    QString addr;
+    foreach (QTableWidgetItem *item, sel)
+        if (item->column() == PC_ADDRESS)
+            addr = item->text();
+    const QString muted = MutedColor();
+    if (addr.isEmpty())
     {
-        ui->peerWidget->selectRow(detailNodeRow);
+        selectedPeer.clear();
+        peerDetails->setHtml("<p style='color:" + muted + "'>" + tr("Select a peer to see its details. Right-click a peer to disconnect it.") + "</p>");
+        return;
     }
+    selectedPeer = addr;
 
-    if (stats)
-        updateNodeDetail(stats);
-
-    if (fDisconnected)
+    const CNodeStats *p = NULL;
+    BOOST_FOREACH(const CNodeStats& stats, *peerStats)
+        if (QString::fromStdString(stats.addrName) == addr)
+            p = &stats;
+    if (!p)
     {
-        ui->peerHeading->setText(QString(tr("Peer Disconnected")));
-        ui->detailWidget->setDisabled(true);
-        QDateTime dt = QDateTime::fromTime_t(detailNodeStats.nodestats.nLastSend);
-        if (detailNodeStats.nodestats.nLastSend)
-            ui->peerLastSend->setText(dt.toString("yyyy-MM-dd hh:mm:ss"));
-        dt.setTime_t(detailNodeStats.nodestats.nLastRecv);
-        if (detailNodeStats.nodestats.nLastRecv)
-            ui->peerLastRecv->setText(dt.toString("yyyy-MM-dd hh:mm:ss"));
-        dt.setTime_t(detailNodeStats.nodestats.nTimeConnected);
-        ui->peerConnTime->setText(dt.toString("yyyy-MM-dd hh:mm:ss"));
+        peerDetails->setHtml("<p style='color:" + muted + "'>" + tr("This peer has disconnected.") + "</p>");
+        return;
     }
+
+    int64_t nNow = GetTime();
+    int nOurHeight = nBestHeightUI;
+    QStringList rows;
+#define ROW(label, value) rows << QString("<tr><td style='color:%3; padding-right:18px'>%1</td><td>%2</td></tr>").arg(label, value, muted)
+    ROW(tr("Address"), GUIUtil::HtmlEscape(addr));
+    ROW(tr("Direction"), p->fInbound ? tr("Inbound (they connected to us)") : tr("Outbound (we connected to them)"));
+    if (p->fSyncNode)
+        ROW(tr("Sync"), tr("Blocks are being downloaded from this peer"));
+    ROW(tr("Version"), GUIUtil::HtmlEscape(p->strSubVer) + tr(" &nbsp;(protocol %1)").arg(p->nVersion));
+    ROW(tr("Services"), GUIUtil::formatServicesStr(p->nServices));
+    ROW(tr("Starting height"), p->nStartingHeight >= 0 ? QString::number(p->nStartingHeight) : tr("unknown"));
+    QString height = p->nKnownHeight >= 0 ? QString::number(p->nKnownHeight) : tr("unknown");
+    if (p->nKnownHeight >= 0 && nOurHeight > p->nKnownHeight)
+        height += tr(" &nbsp;(%1 blocks behind us)").arg(nOurHeight - p->nKnownHeight);
+    else if (p->nKnownHeight > nOurHeight && nOurHeight >= 0)
+        height += tr(" &nbsp;(%1 blocks ahead of us)").arg(p->nKnownHeight - nOurHeight);
+    ROW(tr("Current height"), height);
+    ROW(tr("Connected for"), GUIUtil::formatDurationStr(nNow - p->nTimeConnected));
+    ROW(tr("Last send"), p->nLastSend ? tr("%1 ago").arg(GUIUtil::formatDurationStr(nNow - p->nLastSend)) : tr("never"));
+    ROW(tr("Last receive"), p->nLastRecv ? tr("%1 ago").arg(GUIUtil::formatDurationStr(nNow - p->nLastRecv)) : tr("never"));
+    ROW(tr("Sent"), FormatBytes(p->nSendBytes));
+    ROW(tr("Received"), FormatBytes(p->nRecvBytes));
+    ROW(tr("Best ping"), p->dMinPing > 0 ? tr("%1 ms").arg((int)(p->dMinPing * 1000)) : tr("not measured yet"));
+    if (p->dPingTime > 0)
+        ROW(tr("Last ping"), tr("%1 ms").arg((int)(p->dPingTime * 1000)));
+    if (p->dPingWait > 0)
+        ROW(tr("Ping waiting"), tr("%1 ms").arg((int)(p->dPingWait * 1000)));
+    ROW(tr("Sees us at"), p->addrLocal.empty() ? tr("unknown") : GUIUtil::HtmlEscape(p->addrLocal));
+    ROW(tr("Ban score"), QString::number(p->nMisbehavior));
+#undef ROW
+    peerDetails->setHtml("<table cellspacing='3'>" + rows.join("") + "</table>");
 }
 
-void RPCConsole::updateNodeDetail(const CNodeCombinedStats *combinedStats)
+void RPCConsole::showPeerMenu(const QPoint &pos)
 {
-    CNodeStats stats = combinedStats->nodestats;
+    QTableWidgetItem *item = peerTable->itemAt(pos);
+    if (!item)
+        return;
+    QTableWidgetItem *addrItem = peerTable->item(item->row(), PC_ADDRESS);
+    if (!addrItem)
+        return;
+    std::string strAddr = addrItem->text().toStdString();
 
-    // keep a copy of timestamps, used to display dates upon disconnect
-    detailNodeStats.nodestats.nLastSend = stats.nLastSend;
-    detailNodeStats.nodestats.nLastRecv = stats.nLastRecv;
-    detailNodeStats.nodestats.nTimeConnected = stats.nTimeConnected;
+    QMenu menu(this);
+    QAction *disconnectAction = menu.addAction(tr("Disconnect"));
+    if (menu.exec(peerTable->viewport()->mapToGlobal(pos)) != disconnectAction)
+        return;
 
-    // update the detail ui with latest node information
-    ui->peerHeading->setText(QString("<b>%1</b>").arg(tr("Node Detail")));
-    ui->peerAddr->setText(QString(stats.addrName.c_str()));
-    ui->peerServices->setText(GUIUtil::formatServicesStr(stats.nServices));
-    ui->peerLastSend->setText(stats.nLastSend ? GUIUtil::formatDurationStr(GetTime() - stats.nLastSend) : tr("never"));
-    ui->peerLastRecv->setText(stats.nLastRecv ? GUIUtil::formatDurationStr(GetTime() - stats.nLastRecv) : tr("never"));
-    ui->peerBytesSent->setText(FormatBytes(stats.nSendBytes));
-    ui->peerBytesRecv->setText(FormatBytes(stats.nRecvBytes));
-    ui->peerConnTime->setText(GUIUtil::formatDurationStr(GetTime() - stats.nTimeConnected));
-    ui->peerPingTime->setText(stats.dPingTime == 0 ? tr("N/A") : QString(tr("%1 secs")).arg(QString::number(stats.dPingTime, 'f', 3)));
-    ui->peerVersion->setText(QString("%1").arg(stats.nVersion));
-    ui->peerSubversion->setText(QString(stats.strSubVer.c_str()));
-    ui->peerDirection->setText(stats.fInbound ? tr("Inbound") : tr("Outbound"));
-    ui->peerHeight->setText(QString("%1").arg(stats.nStartingHeight));
-    ui->peerSyncNode->setText(stats.fSyncNode ? tr("Yes") : tr("No"));
-
-    // if we can, display the peer's ban score
-    // TODO: Fix this
-    ui->peerBanScore->setText(tr("Fetching..."));
-}
-
-void RPCConsole::resizeEvent(QResizeEvent *event)
-{
-    QWidget::resizeEvent(event);
-}
-
-void RPCConsole::showEvent(QShowEvent *event)
-{
-    QWidget::showEvent(event);
-
-    // start the PeerTableModel refresh timer
-    clientModel->getPeerTableModel()->startAutoRefresh(1000);
-}
-
-void RPCConsole::hideEvent(QHideEvent *event)
-{
-    QWidget::hideEvent(event);
-
-    // stop PeerTableModel auto refresh
-    clientModel->getPeerTableModel()->stopAutoRefresh();
+    {
+        LOCK(cs_vNodes);
+        BOOST_FOREACH(CNode* pnode, vNodes)
+            if (pnode->addrName == strAddr)
+                pnode->fDisconnect = true;
+    }
+    refreshPeers();
 }
 
 void RPCConsole::on_btnClearTrafficGraph_clicked()

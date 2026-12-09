@@ -69,6 +69,7 @@ struct COrphanBlock {
 map<uint256, COrphanBlock*> mapOrphanBlocks;
 multimap<uint256, COrphanBlock*> mapOrphanBlocksByPrev;
 set<pair<COutPoint, unsigned int> > setStakeSeenOrphan;
+size_t nOrphanBlocksSize = 0;   // bytes of serialized blocks held in mapOrphanBlocks
 
 map<uint256, CTransaction> mapOrphanTransactions;
 map<uint256, set<uint256> > mapOrphanTransactionsByPrev;
@@ -935,30 +936,37 @@ uint256 WantedByOrphan(const COrphanBlock* pblockOrphan)
     return pblockOrphan->hashPrev;
 }
 
-// Remove a random orphan block (which does not have any dependent orphans).
+// Remove random orphan blocks (ones no other orphan depends on) until the
+// orphans fit in -maxorphanblocksmib. The limit used to be 40 blocks: a sync
+// batch is 500 blocks, so when blocks arrived ahead of their parents most of
+// them were thrown away again and had to be downloaded a second time, which
+// is one way a sync stalled. LiteDoge blocks are small, so 40 MiB holds
+// thousands of them (as FlapX).
 void static PruneOrphanBlocks()
 {
-    if (mapOrphanBlocksByPrev.size() <= (size_t)std::max((int64_t)0, GetArg("-maxorphanblocks", DEFAULT_MAX_ORPHAN_BLOCKS)))
-        return;
+    size_t nMaxOrphanBlocksSize = (size_t)std::max((int64_t)1, GetArg("-maxorphanblocksmib", DEFAULT_MAX_ORPHAN_BLOCKS_MIB)) * ((size_t)1 << 20);
+    while (nOrphanBlocksSize > nMaxOrphanBlocksSize && !mapOrphanBlocksByPrev.empty())
+    {
+        // Pick a random orphan block.
+        int pos = insecure_rand() % mapOrphanBlocksByPrev.size();
+        std::multimap<uint256, COrphanBlock*>::iterator it = mapOrphanBlocksByPrev.begin();
+        while (pos--) it++;
 
-    // Pick a random orphan block.
-    int pos = insecure_rand() % mapOrphanBlocksByPrev.size();
-    std::multimap<uint256, COrphanBlock*>::iterator it = mapOrphanBlocksByPrev.begin();
-    while (pos--) it++;
+        // As long as this block has other orphans depending on it, move to one of those successors.
+        do {
+            std::multimap<uint256, COrphanBlock*>::iterator it2 = mapOrphanBlocksByPrev.find(it->second->hashBlock);
+            if (it2 == mapOrphanBlocksByPrev.end())
+                break;
+            it = it2;
+        } while(1);
 
-    // As long as this block has other orphans depending on it, move to one of those successors.
-    do {
-        std::multimap<uint256, COrphanBlock*>::iterator it2 = mapOrphanBlocksByPrev.find(it->second->hashBlock);
-        if (it2 == mapOrphanBlocksByPrev.end())
-            break;
-        it = it2;
-    } while(1);
-
-    setStakeSeenOrphan.erase(it->second->stake);
-    uint256 hash = it->second->hashBlock;
-    delete it->second;
-    mapOrphanBlocksByPrev.erase(it);
-    mapOrphanBlocks.erase(hash);
+        setStakeSeenOrphan.erase(it->second->stake);
+        uint256 hash = it->second->hashBlock;
+        nOrphanBlocksSize -= it->second->vchBlock.size();
+        delete it->second;
+        mapOrphanBlocksByPrev.erase(it);
+        mapOrphanBlocks.erase(hash);
+    }
 }
 
 static CBigNum GetProofOfStakeLimit(int nHeight)
@@ -1014,89 +1022,92 @@ return nSubsidy + nFees;
 
 static const int g_RewardHalvingPeriod = 2000000;
 
-// miner's coin stake reward based on coin age spent (coin-days)
-int64_t GetProofOfStakeReward(int64_t nCoinAge, int64_t nFees)
+// The fixed proof-of-stake block reward (without fees) at a height. The
+// network uses the height of the newest block (nHeight) when it
+// checks a stake: see GetProofOfStakeReward. Split out unchanged so the
+// Interest Estimate can use exactly the same table.
+int64_t GetProofOfStakeSubsidy(int nHeight)
 {
     int64_t nSubsidy = 1000 * COIN;
 
-    if(pindexBest->nHeight < 10000)
+    if(nHeight < 10000)
     {
     nSubsidy = 100000 * COIN;
     }
-    else if(pindexBest->nHeight < 20000)
+    else if(nHeight < 20000)
     {
     nSubsidy = 50000 * COIN;
     }
-    else if(pindexBest->nHeight < 30000)
+    else if(nHeight < 30000)
     {
     nSubsidy = 25000 * COIN;
     }
-    else if(pindexBest->nHeight < 40000)
+    else if(nHeight < 40000)
     {
     nSubsidy = 12500 * COIN;
     }
-    else if(pindexBest->nHeight < 51000)
+    else if(nHeight < 51000)
     {
     nSubsidy = 10000 * COIN;
     
     // Subsidy is cut in half every g_RewardHalvingPeriod blocks which will occur approximately every 4 years.
-    int halvings = pindexBest->nHeight / g_RewardHalvingPeriod;
+    int halvings = nHeight / g_RewardHalvingPeriod;
     nSubsidy = (halvings >= 64)? 0 : (nSubsidy >> halvings);
-    nSubsidy -= nSubsidy*(pindexBest->nHeight % g_RewardHalvingPeriod)/(2*g_RewardHalvingPeriod);
+    nSubsidy -= nSubsidy*(nHeight % g_RewardHalvingPeriod)/(2*g_RewardHalvingPeriod);
     }
-    else if(pindexBest->nHeight < 144999)
+    else if(nHeight < 144999)
     {
     nSubsidy = 30000 * COIN;
     }
-    else if(pindexBest->nHeight < 189999)
+    else if(nHeight < 189999)
     {
     nSubsidy = 28000 * COIN;
     }
-    else if(pindexBest->nHeight < 234999)
+    else if(nHeight < 234999)
     {
     nSubsidy = 26000 * COIN;
     }
-    else if(pindexBest->nHeight < 279999)
+    else if(nHeight < 279999)
     {
     nSubsidy = 24000 * COIN;
     }
-    else if(pindexBest->nHeight < 324999)
+    else if(nHeight < 324999)
     {
     nSubsidy = 22000 * COIN;
     }
-    else if(pindexBest->nHeight < 369999)
+    else if(nHeight < 369999)
     {
     nSubsidy = 20000 * COIN;
     }
-    else if(pindexBest->nHeight < 414999)
+    else if(nHeight < 414999)
     {
     nSubsidy = 18000 * COIN;
     }
-    else if(pindexBest->nHeight < 459999)
+    else if(nHeight < 459999)
     {
     nSubsidy = 16000 * COIN;
     }
-    else if(pindexBest->nHeight < 504999)
+    else if(nHeight < 504999)
     {
     nSubsidy = 14000 * COIN;
     }
-    else if(pindexBest->nHeight < 549999)
+    else if(nHeight < 549999)
     {
     nSubsidy = 12000 * COIN;
     }
-    else if(pindexBest->nHeight < 594999)
+    else if(nHeight < 594999)
     {
     nSubsidy = 10000 * COIN;
     }
-    else if(pindexBest->nHeight < 639999)
+    else if(nHeight < 639999)
     {
     nSubsidy = 4000 * COIN;
     }
-    else if(pindexBest->nHeight < 684999)
+    else if(nHeight < 684999)
     {
     nSubsidy = 2000 * COIN;
     }
-    else if(pindexBest->nHeight < 729999)
+    else if(nHeight < 729999)
     {
     nSubsidy = 1000 * COIN;
     }    
@@ -1105,7 +1116,13 @@ int64_t GetProofOfStakeReward(int64_t nCoinAge, int64_t nFees)
     nSubsidy = 500 * COIN;
     }
  
-    return nSubsidy + nFees;
+    return nSubsidy;
+}
+
+// miner's coin stake reward based on coin age spent (coin-days)
+int64_t GetProofOfStakeReward(int64_t nCoinAge, int64_t nFees)
+{
+    return GetProofOfStakeSubsidy(pindexBest->nHeight) + nFees;
 }
 
 static const int64_t nTargetTimespan = 16 * 60;  // 16 mins
@@ -2260,6 +2277,30 @@ void PushGetBlocks(CNode* pnode, CBlockIndex* pindexBegin, uint256 hashEnd)
     pnode->PushMessage("getblocks", CBlockLocator(pindexBegin), hashEnd);
 }
 
+// Sync look-ahead. Block download used to be stop-and-wait: only when the last
+// block of a batch had been checked and stored did we ask for the next batch,
+// and then sat idle while the request went out, the list of blocks came back,
+// we asked for them and the peer read them from disk and sent them. That wait
+// was often longer than processing the batch itself.
+//
+// Now the next batch is asked for as soon as we know where the current one
+// ends: the request names the batch's last block (which the peer has, though
+// we haven't processed it yet), followed by our usual locator in case the peer
+// has since moved off that block. So the next batch downloads while this one
+// is processed. Only ever one batch ahead (see the "inv" and "block" handlers),
+// so a peer is never asked to queue more than that for us. Works with old
+// peers too: they only see ordinary getblocks messages. (From FlapX.)
+void static PushGetBlocksAfter(CNode* pnode, const uint256& hashAfter)
+{
+    CBlockLocator locator(pindexBest);
+    locator.PushFront(hashAfter);
+
+    pnode->hashPrefetchFrom = hashAfter;
+    pnode->nLastGetBlocksTime = GetTime();
+    LogPrint("net", "sync look-ahead: asking %s for the blocks after %s\n", pnode->addrName, hashAfter.ToString());
+    pnode->PushMessage("getblocks", locator, uint256(0));
+}
+
 bool static ReserealizeBlockSignature(CBlock* pblock)
 {
     if (pblock->IsProofOfWork()) {
@@ -2362,6 +2403,7 @@ bool ProcessBlock(CNode* pfrom, CBlock* pblock)
                 ss << *pblock;
                 pblock2->vchBlock = std::vector<unsigned char>(ss.begin(), ss.end());
             }
+            nOrphanBlocksSize += pblock2->vchBlock.size();
             pblock2->hashBlock = hash;
             pblock2->hashPrev = pblock->hashPrevBlock;
             pblock2->stake = pblock->GetProofOfStake();
@@ -2407,6 +2449,7 @@ bool ProcessBlock(CNode* pfrom, CBlock* pblock)
                 vWorkQueue.push_back(mi->second->hashBlock);
             mapOrphanBlocks.erase(mi->second->hashBlock);
             setStakeSeenOrphan.erase(block.GetProofOfStake());
+            nOrphanBlocksSize -= mi->second->vchBlock.size();
             delete mi->second;
         }
         mapOrphanBlocksByPrev.erase(hashPrev);
@@ -3283,6 +3326,25 @@ bool static ProcessMessage(CNode* pfrom, string strCommand, CDataStream& vRecv, 
         LOCK(cs_main);
         CTxDB txdb("r");
 
+        // Sync look-ahead: is this a fresh download batch from our sync peer
+        // (many blocks, ending in one we have neither got nor asked for)?
+        // Worked out before the loop below asks for the blocks.
+        bool fNewBatch = false;
+        uint256 hashBatchEnd = 0;
+        if (nLastBlock != (unsigned int)(-1) && IsSyncNode(pfrom) && !fImporting)
+        {
+            unsigned int nBlocks = 0;
+            BOOST_FOREACH(const CInv& inv, vInv)
+                if (inv.type == MSG_BLOCK)
+                    nBlocks++;
+            const CInv& invLast = vInv[nLastBlock];
+            if (nBlocks >= SYNC_PREFETCH_MIN_BATCH && !mapAlreadyAskedFor.count(invLast) && !AlreadyHave(txdb, invLast))
+            {
+                fNewBatch = true;
+                hashBatchEnd = invLast.hash;
+            }
+        }
+
         for (unsigned int nInv = 0; nInv < vInv.size(); nInv++)
         {
             const CInv &inv = vInv[nInv];
@@ -3305,7 +3367,12 @@ bool static ProcessMessage(CNode* pfrom, string strCommand, CDataStream& vRecv, 
                 if (!fImporting)
                     pfrom->AskFor(inv);
             } else if (inv.type == MSG_BLOCK && mapOrphanBlocks.count(inv.hash)) {
-                PushGetBlocks(pfrom, pindexBest, GetOrphanRoot(inv.hash));
+                // (The peer's "that was the end of the batch, ask for more"
+                // signal arrives here.) Nothing to do if the look-ahead has
+                // already asked for what follows our newest block.
+                if (pfrom->vSyncBatchEnds.empty() &&
+                    (pfrom->hashPrefetchFrom == 0 || !pindexBest || pfrom->hashPrefetchFrom != pindexBest->GetBlockHash()))
+                    PushGetBlocks(pfrom, pindexBest, GetOrphanRoot(inv.hash));
             } else if (nInv == nLastBlock) {
                 // In case we are on a very long side-chain, it is possible that we already have
                 // the last block in an inv bundle sent in response to getblocks. Try to detect
@@ -3317,6 +3384,16 @@ bool static ProcessMessage(CNode* pfrom, string strCommand, CDataStream& vRecv, 
 
             // Track requests for our stuff
             g_signals.Inventory(inv.hash);
+        }
+
+        // Sync look-ahead: with no other batch waiting, ask for the one after
+        // this straight away. (With one already waiting, the next request goes
+        // out when the batch in front has been processed: "block" handler.)
+        if (fNewBatch)
+        {
+            pfrom->vSyncBatchEnds.push_back(hashBatchEnd);
+            if (pfrom->vSyncBatchEnds.size() == 1)
+                PushGetBlocksAfter(pfrom, hashBatchEnd);
         }
     }
 
@@ -3347,6 +3424,13 @@ bool static ProcessMessage(CNode* pfrom, string strCommand, CDataStream& vRecv, 
         CBlockLocator locator;
         uint256 hashStop;
         vRecv >> locator >> hashStop;
+
+        // While we're still catching up ourselves, leave serving the chain to
+        // synced peers: answering means reading and sending up to a batch of
+        // blocks, which slows our own download. The peer stays connected and
+        // its stall watchdog moves it to another peer.
+        if (fCatchingUp)
+            return true;
 
         LOCK(cs_main);
 
@@ -3400,6 +3484,9 @@ bool static ProcessMessage(CNode* pfrom, string strCommand, CDataStream& vRecv, 
         CBlockLocator locator;
         uint256 hashStop;
         vRecv >> locator >> hashStop;
+
+        if (fCatchingUp)    // as getblocks
+            return true;
 
         LOCK(cs_main);
 
@@ -3518,6 +3605,20 @@ bool static ProcessMessage(CNode* pfrom, string strCommand, CDataStream& vRecv, 
             mapAlreadyAskedFor.erase(inv);
         if (block.nDoS) pfrom->Misbehaving(block.nDoS);
 
+        // Sync look-ahead: that was the last block of the batch in front. If
+        // it became our newest block, the batch went in cleanly: ask for the
+        // batch after the one now downloading. If it didn't (a rejected block,
+        // a fork), drop the look-ahead and let the normal requests and the
+        // stall watchdog take over.
+        if (!pfrom->vSyncBatchEnds.empty() && hashBlock == pfrom->vSyncBatchEnds.front())
+        {
+            pfrom->vSyncBatchEnds.pop_front();
+            if (!pindexBest || pindexBest->GetBlockHash() != hashBlock)
+                pfrom->ResetBlockPrefetch();
+            else if (pfrom->vSyncBatchEnds.size() == 1 && pfrom->vSyncBatchEnds.back() != pfrom->hashPrefetchFrom)
+                PushGetBlocksAfter(pfrom, pfrom->vSyncBatchEnds.back());
+        }
+
         // The peer that sent this block has at least its height
         map<uint256, CBlockIndex*>::iterator mi = mapBlockIndex.find(hashBlock);
         if (mi != mapBlockIndex.end() && mi->second->nHeight > pfrom->nKnownHeight)
@@ -3597,6 +3698,8 @@ bool static ProcessMessage(CNode* pfrom, string strCommand, CDataStream& vRecv, 
                     if (pingUsecTime > 0) {
                         // Successful ping time measurement, replace previous
                         pfrom->nPingUsecTime = pingUsecTime;
+                        if (pfrom->nMinPingUsecTime == 0 || pingUsecTime < pfrom->nMinPingUsecTime)
+                            pfrom->nMinPingUsecTime = pingUsecTime;
                     } else {
                         // This should never happen
                         sProblem = "Timing mishap";
@@ -3845,6 +3948,7 @@ bool SendMessages(CNode* pto, bool fSendTrickle)
             // same thing before
             pto->pindexLastGetBlocksBegin = NULL;
             pto->hashLastGetBlocksEnd = 0;
+            pto->ResetBlockPrefetch();
             PushGetBlocks(pto, pindexBest, uint256(0));
         }
 
@@ -3880,6 +3984,7 @@ bool SendMessages(CNode* pto, bool fSendTrickle)
                               nBestHeight, pto->addrName, pto->nKnownHeight);
                     pto->pindexLastGetBlocksBegin = NULL;
                     pto->hashLastGetBlocksEnd = 0;
+                    pto->ResetBlockPrefetch();
                     PushGetBlocks(pto, pindexBest, uint256(0));
                 }
             }
@@ -3991,6 +4096,26 @@ bool SendMessages(CNode* pto, bool fSendTrickle)
         //
         vector<CInv> vGetData;
         int64_t nNow = GetTime() * 1000000;
+
+        // mapAlreadyAskedFor entries are only erased when the requested item
+        // arrives, so requests that are never answered stayed forever and the
+        // map grew slowly for as long as the node ran. Every 10 minutes, drop
+        // entries last requested more than 15 minutes ago; if the item is
+        // announced again it is simply requested afresh.
+        static int64_t nLastAskedForPrune = 0;
+        if (nNow - nLastAskedForPrune > 10 * 60 * 1000000LL)
+        {
+            nLastAskedForPrune = nNow;
+            const int64_t nCutoff = nNow - 15 * 60 * 1000000LL;
+            for (map<CInv, int64_t>::iterator it = mapAlreadyAskedFor.begin(); it != mapAlreadyAskedFor.end(); )
+            {
+                if (it->second < nCutoff)
+                    mapAlreadyAskedFor.erase(it++);
+                else
+                    ++it;
+            }
+        }
+
         CTxDB txdb("r");
         while (!pto->mapAskFor.empty() && (*pto->mapAskFor.begin()).first <= nNow)
         {

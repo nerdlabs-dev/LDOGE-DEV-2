@@ -13,6 +13,8 @@ class ClientModel;
 class WalletModel;
 class TransactionView;
 class OverviewPage;
+class StakeReportDialog;
+class calcDialog;
 class AddressBookPage;
 class SendCoinsDialog;
 class SignVerifyMessageDialog;
@@ -66,6 +68,8 @@ private:
     QStackedWidget *centralStackedWidget;
 
     OverviewPage *overviewPage;
+    StakeReportDialog *stakeReportDialog;
+    calcDialog *interestDialog;
     QWidget *transactionsPage;
     AddressBookPage *addressBookPage;
     AddressBookPage *receiveCoinsPage;
@@ -106,6 +110,8 @@ private:
     QAction *lockWalletAction;
     QAction *aboutQtAction;
     QAction *openRPCConsoleAction;
+    QAction *calcAction;
+    QAction *stakeReportAction;
     QAction *blockExplorerAction;
     QAction *websiteAction;
     QAction *instagramAction;
@@ -193,6 +199,10 @@ private slots:
     void optionsClicked();
     /** Show about dialog */
     void aboutClicked();
+    /** Show the APR Tracking > Interest Estimate window */
+    void calcClicked();
+    /** Show the APR Tracking > Stake Report window */
+    void stakeReportClicked();
 #ifndef Q_OS_MAC
     /** Handle tray icon clicked */
     void trayIconActivated(QSystemTrayIcon::ActivationReason reason);
