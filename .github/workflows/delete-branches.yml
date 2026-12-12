@@ -1,0 +1,40 @@
+# One-off clean-up: a push to modern whose commit message contains
+# [delete-old-branches] deletes every branch except modern and the
+# repository's default branch (GitHub never allows deleting the default
+# branch; protected branches are skipped too). It can also be run by hand
+# from the Actions tab.
+
+name: Delete old branches
+
+on:
+  push:
+    branches: [ modern ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[delete-old-branches]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete every branch except modern and the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DEFAULT="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
+          echo "Keeping: modern, $DEFAULT (default)"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" --jq '.[] | "\(.name) \(.commit.sha) \(.protected)"' \
+            | while read -r NAME SHA PROTECTED; do
+                if [ "$NAME" = modern ] || [ "$NAME" = "$DEFAULT" ]; then continue; fi
+                if [ "$PROTECTED" = true ]; then echo "skipped (protected): $NAME"; continue; fi
+                # the name and commit are in this log, so a branch can be restored
+                if gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$NAME" > /dev/null; then
+                  echo "deleted: $NAME (was at $SHA)"
+                else
+                  echo "could not delete: $NAME (at $SHA)"
+                fi
+              done
+          echo "Branches now:"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" --jq '.[].name'
