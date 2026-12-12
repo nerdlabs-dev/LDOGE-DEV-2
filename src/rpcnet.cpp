@@ -380,8 +380,8 @@ Value getnetworkinfo(const Array& params, bool fHelp)
     obj.push_back(Pair("localservicesnames", ""));  // TODO
     obj.push_back(Pair("localrelay", false)); // TODO: fix this, hardcoded to false
     obj.push_back(Pair("timeoffset", GetTimeOffset()));
-    obj.push_back(Pair("networkactive", vNodes.size()));
-    obj.push_back(Pair("connections", vNodes.size()));
+    obj.push_back(Pair("networkactive", (int)vNodes.size()));
+    obj.push_back(Pair("connections", (int)vNodes.size()));
     obj.push_back(Pair("networks",  GetNetworksInfo()));
 
     vector<CNodeStats> vstats;
