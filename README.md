@@ -5,10 +5,10 @@
 
 Enable Proof of work again, Make rewards up to 18 coins per P.O.W. Block, Electrum Wallet, make buildable on all systems
 
-# Modern branch (3.6.1.3)
+# Modern branch (3.6.1.4)
 
-The `modern` branch builds on current Linux and Windows and fixes syncing and staking problems in 3.6.1.0.
-GitHub Actions builds `litedoge-qt` for Linux (x86_64) and a single self-contained `litedoge-qt.exe` for Windows on every push; download them from the run's Artifacts. Every push to `modern` also updates the GitHub release for the current version (zipped Linux and Windows wallets).
+The `modern` branch builds on current Linux, Windows and macOS and fixes syncing and staking problems in 3.6.1.0.
+GitHub Actions builds the GUI wallet and the `litedoged` daemon on every push: Linux (Ubuntu 22.04+ and an 18.04 build for older systems), 64-bit and 32-bit Windows (single self-contained .exe files) and macOS (Apple Silicon and Intel, a .dmg); download them from the run's Artifacts. Every push to `modern` also updates the GitHub release for the current version with all of them.
 
 What changed for users (3.6.1.2 on top of 3.6.1.1: see [doc/release-notes-3.6.1.2.md](doc/release-notes-3.6.1.2.md)):
 
@@ -31,6 +31,8 @@ sudo apt install build-essential libssl-dev libdb++-dev libboost-system-dev libb
 qmake USE_UPNP=1 USE_QRCODE=1 litedoge-qt.pro
 make -j$(nproc)
 ```
+
+The daemon: `cd src && make -f makefile.unix USE_UPNP=1` (macOS with Homebrew: `make -f makefile.osx`).
 
 The wallet uses Berkeley DB 5.3. A wallet.dat opened with it can no longer be opened by builds that use Berkeley DB 4.8, so back it up first.
 

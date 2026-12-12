@@ -3,64 +3,58 @@
 # Distributed under the MIT/X11 software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-# Mac OS X makefile for litedoge
-# Originally by Laszlo Hanyecz (solar@heliacal.net)
+# macOS makefile for litedoged, with the libraries from Homebrew:
+#
+#   brew install boost openssl@3 berkeley-db@5 miniupnpc
+#   make -f makefile.osx
+#
+# DEPSDIR is Homebrew's prefix (/opt/homebrew on Apple Silicon, /usr/local
+# on Intel). The keg-only OpenSSL and Berkeley DB paths can be overridden.
 
-CXX=llvm-g++
-DEPSDIR=/opt/local
+CC ?= clang
+CXX ?= clang++
+DEPSDIR ?= $(shell brew --prefix 2>/dev/null || echo /usr/local)
+OPENSSL_PREFIX ?= $(DEPSDIR)/opt/openssl@3
+BDB_PREFIX ?= $(DEPSDIR)/opt/berkeley-db@5
+BOOST_LIB_SUFFIX ?=
+USE_UPNP ?= 1
 
 INCLUDEPATHS= \
  -I"$(CURDIR)" \
  -I"$(CURDIR)"/obj \
- -I"$(DEPSDIR)/include" \
- -I"$(DEPSDIR)/include/db48"
+ -I"$(BDB_PREFIX)/include" \
+ -I"$(OPENSSL_PREFIX)/include" \
+ -I"$(DEPSDIR)/include"
 
 LIBPATHS= \
- -L"$(DEPSDIR)/lib" \
- -L"$(DEPSDIR)/lib/db48"
-
-USE_UPNP:=1
-USE_WALLET:=1
+ -L"$(BDB_PREFIX)/lib" \
+ -L"$(OPENSSL_PREFIX)/lib" \
+ -L"$(DEPSDIR)/lib"
 
 LIBS= -dead_strip
 
-ifdef STATIC
-# Build STATIC if you are redistributing the litedoged binary
+# Homebrew has no static Boost or Berkeley DB, so litedoged links the shared
+# libraries; for a release, the CI copies them next to litedoged (dylibbundler).
+# boost_system is header-only in current Boost.
 LIBS += \
- $(DEPSDIR)/lib/db48/libdb_cxx-4.8.a \
- $(DEPSDIR)/lib/libboost_system-mt.a \
- $(DEPSDIR)/lib/libboost_filesystem-mt.a \
- $(DEPSDIR)/lib/libboost_program_options-mt.a \
- $(DEPSDIR)/lib/libboost_thread-mt.a \
- $(DEPSDIR)/lib/libssl.a \
- $(DEPSDIR)/lib/libcrypto.a \
- -lz
-else
-LIBS += \
- -ldb_cxx-4.8 \
- -lboost_system-mt \
- -lboost_filesystem-mt \
- -lboost_program_options-mt \
- -lboost_thread-mt \
+ -ldb_cxx \
+ -lboost_filesystem$(BOOST_LIB_SUFFIX) \
+ -lboost_program_options$(BOOST_LIB_SUFFIX) \
+ -lboost_thread$(BOOST_LIB_SUFFIX) \
+ -lboost_chrono$(BOOST_LIB_SUFFIX) \
  -lssl \
  -lcrypto \
  -lz
+
+DEFS=-DMAC_OSX -DMSG_NOSIGNAL=0 -DBOOST_SPIRIT_THREADSAFE -DBOOST_BIND_GLOBAL_PLACEHOLDERS -DENABLE_WALLET
+
+ifneq ($(USE_UPNP), -)
+ DEFS += -DUSE_UPNP=$(USE_UPNP)
+ LIBS += -lminiupnpc
 endif
 
-DEFS=-DMAC_OSX -DMSG_NOSIGNAL=0 -DBOOST_SPIRIT_THREADSAFE
-
-ifdef RELEASE
-# Compile for maximum compatibility and smallest size.
-# This requires that dependencies are compiled
-# the same way.
-CFLAGS = -mmacosx-version-min=10.5 -arch x86_64 -O2 -msse2
-else
-CFLAGS = -g -msse2
-endif
-
-# ppc doesn't work because we don't support big-endian
-CFLAGS += -Wall -Wextra -Wformat -Wno-ignored-qualifiers -Wformat-security -Wno-unused-parameter \
-    $(DEBUGFLAGS) $(DEFS) $(INCLUDEPATHS)
+CFLAGS = -O2 -Wall -Wextra -Wformat -Wformat-security -Wno-unused-parameter $(DEFS) $(INCLUDEPATHS)
+xCXXFLAGS = -std=c++17 -pthread $(CFLAGS) $(CXXFLAGS)
 
 OBJS= \
     obj/alert.o \
@@ -91,37 +85,18 @@ OBJS= \
     obj/util.o \
     obj/hash.o \
     obj/noui.o \
-    obj/pbkdf2.o \
     obj/kernel.o \
+    obj/pbkdf2.o \
     obj/scrypt.o \
-    obj/scrypt-x86.o \
-    obj/scrypt-x86_64.o \
-    obj/chainparams.o
-
-ifeq (${USE_WALLET}, 1)
-    DEFS += -DENABLE_WALLET
-    OBJS += \
-        obj/db.o \
-        obj/miner.o \
-        obj/rpcdump.o \
-        obj/rpcmining.o \
-        obj/rpcwallet.o \
-        obj/stakereport.o \
-        obj/wallet.o \
-        obj/walletdb.o
-endif
-
-ifndef USE_UPNP
-	override USE_UPNP = -
-endif
-ifneq (${USE_UPNP}, -)
-	DEFS += -DUSE_UPNP=$(USE_UPNP)
-ifdef STATIC
-	LIBS += $(DEPSDIR)/lib/libminiupnpc.a
-else
-	LIBS += -lminiupnpc
-endif
-endif
+    obj/chainparams.o \
+    obj/db.o \
+    obj/miner.o \
+    obj/rpcdump.o \
+    obj/rpcmining.o \
+    obj/rpcwallet.o \
+    obj/stakereport.o \
+    obj/wallet.o \
+    obj/walletdb.o
 
 all: litedoged
 
@@ -130,7 +105,7 @@ DEFS += $(addprefix -I,$(CURDIR)/leveldb/include)
 DEFS += $(addprefix -I,$(CURDIR)/leveldb/helpers)
 OBJS += obj/txdb-leveldb.o
 leveldb/libleveldb.a:
-	@echo "Building LevelDB ..."; cd leveldb; make libleveldb.a libmemenv.a; cd ..
+	@echo "Building LevelDB ..."; cd leveldb; $(MAKE) CC="$(CC)" CXX="$(CXX)" libleveldb.a libmemenv.a; cd ..;
 obj/txdb-leveldb.o: leveldb/libleveldb.a
 
 # auto-generated dependencies:
@@ -142,20 +117,14 @@ version.cpp: obj/build.h
 DEFS += -DHAVE_BUILD_INFO
 
 obj/%.o: %.cpp
-	$(CXX) -c $(CFLAGS) -MMD -MF $(@:%.o=%.d) -o $@ $<
+	$(CXX) -c $(xCXXFLAGS) -MMD -MF $(@:%.o=%.d) -o $@ $<
 	@cp $(@:%.o=%.d) $(@:%.o=%.P); \
 	  sed -e 's/#.*//' -e 's/^[^:]*: *//' -e 's/ *\\$$//' \
 	      -e '/^$$/ d' -e 's/$$/ :/' < $(@:%.o=%.d) >> $(@:%.o=%.P); \
 	  rm -f $(@:%.o=%.d)
 
-obj/scrypt-x86.o: scrypt-x86.S
-	$(CXX) -c $(xCXXFLAGS) -MMD -o $@ $<
-
-obj/scrypt-x86_64.o: scrypt-x86_64.S
-	$(CXX) -c $(xCXXFLAGS) -MMD -o $@ $<
-
-litedoged: $(OBJS:obj/%=obj/%)
-	$(CXX) $(CFLAGS) -o $@ $(LIBPATHS) $^ $(LIBS)
+litedoged: leveldb/libleveldb.a $(OBJS:obj/%=obj/%)
+	$(CXX) $(xCXXFLAGS) -o $@ $(LIBPATHS) $(OBJS) $(LIBS)
 
 clean:
 	-rm -f litedoged

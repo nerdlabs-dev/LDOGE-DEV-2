@@ -402,7 +402,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QComboBox" name="theme">
+          <widget class="QValueComboBox" name="theme">
            <property name="toolTip">
             <string>The look of the wallet. Takes effect after a restart.</string>
            </property>

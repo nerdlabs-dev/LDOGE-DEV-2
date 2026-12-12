@@ -129,7 +129,8 @@ QVariant OptionsModel::data(const QModelIndex & index, int role) const
         case MinimizeCoinAge:
             return settings.value("fMinimizeCoinAge", GetBoolArg("-minimizecoinage", false));
         case Theme:
-            return QVariant(nTheme);
+            // the saved choice, which may not be in use until the next restart
+            return settings.value("nTheme", nTheme).toInt();
         default:
             return QVariant();
         }

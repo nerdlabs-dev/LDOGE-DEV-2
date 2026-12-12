@@ -49,6 +49,10 @@ OptionsDialog::OptionsDialog(QWidget *parent) :
 #endif
 
     /* Display elements init */
+    // The theme list is in the .ui file in GUIUtil::Theme order; the saved
+    // setting is that number, so each entry carries it as its value
+    for (int i = 0; i < ui->theme->count(); i++)
+        ui->theme->setItemData(i, i);
     QDir translations(":translations");
     ui->lang->addItem(QString("(") + tr("default") + QString(")"), QVariant(""));
     foreach(const QString &langStr, translations.entryList())

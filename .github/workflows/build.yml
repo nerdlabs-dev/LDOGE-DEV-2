@@ -1,6 +1,10 @@
-# Builds the LiteDoge GUI wallets on GitHub's build machines:
-#   - litedoge-qt      Linux GUI wallet
-#   - litedoge-qt.exe  Windows GUI wallet (statically linked, single .exe)
+# Builds the LiteDoge wallets on GitHub's build machines:
+#   - litedoged / litedoge-qt          Linux daemon and GUI wallet (Ubuntu 22.04+)
+#   - litedoged / litedoge-qt          the same, built on Ubuntu 18.04 (older glibc)
+#   - litedoged.exe / litedoge-qt.exe  64-bit Windows (statically linked, single .exe)
+#   - litedoged / LiteDoge-Qt .dmg     macOS, Apple Silicon and Intel
+# The 32-bit Windows wallet and daemon are built by build-win32.yml, which adds
+# them to the same release.
 # All are built with UPnP compiled in and on by default (USE_UPNP=1).
 #
 # Every push (any branch) builds them and keeps them as downloadable
@@ -50,6 +54,45 @@ env:
   CCACHE_MAXSIZE: 500M
 
 jobs:
+  linux-daemon:
+    name: Linux daemon
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libdb++-dev \
+            libboost-system-dev libboost-filesystem-dev libboost-program-options-dev \
+            libboost-thread-dev libboost-chrono-dev libminiupnpc-dev zlib1g-dev ccache
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-linux-daemon-${{ github.sha }}
+          restore-keys: ccache-linux-daemon-
+
+      - name: Build litedoged
+        run: |
+          # STATIC=1 links Boost, Berkeley DB, OpenSSL and miniupnpc statically
+          export CCACHE_DIR="$RUNNER_TEMP/ccache"
+          cd src
+          make -f makefile.unix -j"$(nproc)" USE_UPNP=1 STATIC=1 CXX="ccache g++" CC="ccache gcc" LINK=g++
+          strip litedoged
+          ccache -s
+
+      - name: Check the binary
+        run: |
+          file src/litedoged
+          ldd src/litedoged || true
+          ./src/litedoged -? | head -n 3 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litedoged-linux-x86_64
+          path: src/litedoged
+
   linux-qt:
     name: Linux GUI
     runs-on: ubuntu-22.04
@@ -275,13 +318,175 @@ jobs:
           name: litedoge-qt-windows-x86_64
           path: release/litedoge-qt.exe
 
-  # Publish the binaries as a GitHub release (see the top of this file)
+      - name: Build litedoged.exe
+        run: |
+          BDB="$(cygpath -m "$RUNNER_TEMP/bdb-install")"
+          export CCACHE_DIR="$(cygpath -m "$RUNNER_TEMP/ccache")"
+          cd src
+          make -f makefile.mingw -j"$(nproc)" CC="ccache gcc" CXX="ccache g++" \
+            "BDB_INCLUDE_PATH=$BDB/include" "BDB_LIB_PATH=$BDB/lib" litedoged.exe
+          strip litedoged.exe
+          ldd litedoged.exe
+          if ldd litedoged.exe | grep '=>' | grep -vi '/c/windows/'; then
+            echo "litedoged.exe depends on non-system DLLs (listed above)"; exit 1
+          fi
+          ./litedoged.exe -? | head -n 3 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litedoged-windows-x86_64
+          path: src/litedoged.exe
+
+  ubuntu1804:
+    name: Ubuntu 18.04 daemon + GUI
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build in an Ubuntu 18.04 container
+        run: |
+          docker run --rm -v "$PWD":/src -w /src ubuntu:18.04 bash contrib/ci/build-ubuntu1804.sh
+          sudo chown -R "$(id -u):$(id -g)" .
+
+      - name: Check the binaries
+        run: |
+          file src/litedoged litedoge-qt
+          ldd litedoge-qt
+          # newest glibc symbol each needs (18.04 has 2.27)
+          for b in src/litedoged litedoge-qt; do
+            objdump -T "$b" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n1
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litedoged-ubuntu18.04-x86_64
+          path: src/litedoged
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litedoge-qt-ubuntu18.04-x86_64
+          path: litedoge-qt
+
+  # macOS: Apple Silicon and Intel, the daemon and the GUI wallet (.dmg), with
+  # the libraries from Homebrew. The app is signed ad hoc (not notarised), so
+  # the first time it's opened macOS asks: right-click > Open.
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-15's Apple Silicon pool sometimes runs short of machines and
+          # cancels the job unstarted: re-run it later (retry-apple-silicon.yml)
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_UPGRADE: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          brew install boost openssl@3 berkeley-db@5 miniupnpc qrencode ccache dylibbundler
+          if [ "${{ matrix.arch }}" = arm64 ]; then
+            brew install qt@5
+            echo "QTDIR=$(brew --prefix qt@5)" >> "$GITHUB_ENV"
+          else
+            # Homebrew's Qt 5 for Intel pulls in a long chain of rebuilds; Qt's
+            # own 5.15.2 binaries are Intel, so use those
+            pip3 install --break-system-packages aqtinstall
+            python3 -m aqt install-qt mac desktop 5.15.2 clang_64 -O "$RUNNER_TEMP/Qt"
+            QTDIR="$RUNNER_TEMP/Qt/5.15.2/clang_64"
+            # Qt 5.15.2 still links the AGL framework, which current macOS SDKs dropped
+            sed -i '' 's/-framework AGL//g' "$QTDIR/mkspecs/common/mac.conf"
+            echo "QTDIR=$QTDIR" >> "$GITHUB_ENV"
+          fi
+          brew --prefix
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-macos-${{ matrix.arch }}-${{ github.sha }}
+          restore-keys: ccache-macos-${{ matrix.arch }}-
+
+      - name: Build litedoged
+        run: |
+          export CCACHE_DIR="$RUNNER_TEMP/ccache"
+          cd src
+          make -f makefile.osx -j"$(sysctl -n hw.ncpu)" CC="ccache clang" CXX="ccache clang++"
+          strip litedoged
+          # Put the Homebrew libraries it needs in a libs folder next to it
+          mkdir -p ../litedoged-macos/libs && cp litedoged ../litedoged-macos/
+          cd ../litedoged-macos
+          dylibbundler -od -b -x litedoged -d libs/ -p @executable_path/libs/
+          codesign --force --sign - libs/*.dylib litedoged
+          file litedoged
+          otool -L litedoged
+          if otool -L litedoged | tail -n +2 | grep -E '/opt/homebrew|/usr/local'; then
+            echo "litedoged still points at Homebrew (listed above)"; exit 1
+          fi
+          ./litedoged -? | head -n 3 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litedoged-macos-${{ matrix.arch }}
+          path: litedoged-macos/
+
+      - name: Build LiteDoge-Qt.app
+        run: |
+          export CCACHE_DIR="$RUNNER_TEMP/ccache"
+          B="$(brew --prefix)"; Q="$QTDIR"
+          DB="$(brew --prefix berkeley-db@5)"; SSL="$(brew --prefix openssl@3)"
+          # the leveldb built for the daemon is the same; rebuild it with qmake's flags
+          make -C src/leveldb clean > /dev/null
+          "$Q/bin/qmake" USE_UPNP=1 USE_QRCODE=1 NO_BOOST_SYSTEM_LIB=1 "CONFIG+=release" "CONFIG-=debug_and_release" \
+            "QMAKE_CC=ccache clang" "QMAKE_CXX=ccache clang++" "QMAKE_LINK=clang++" \
+            "QMAKE_LRELEASE=$Q/bin/lrelease" \
+            "BOOST_INCLUDE_PATH=$B/include" "BOOST_LIB_PATH=$B/lib" \
+            "BDB_INCLUDE_PATH=$DB/include" "BDB_LIB_PATH=$DB/lib" \
+            "OPENSSL_INCLUDE_PATH=$SSL/include" "OPENSSL_LIB_PATH=$SSL/lib" \
+            "MINIUPNPC_INCLUDE_PATH=$B/include" "MINIUPNPC_LIB_PATH=$B/lib" \
+            "QRENCODE_INCLUDE_PATH=$B/include" "QRENCODE_LIB_PATH=$B/lib" litedoge-qt.pro
+          make -j"$(sysctl -n hw.ncpu)"
+          # Copy Qt and the Homebrew libraries into the app, sign it ad hoc
+          # (required on Apple Silicon) and pack it into a .dmg
+          "$Q/bin/macdeployqt" LiteDoge-Qt.app
+          codesign --force --deep --sign - LiteDoge-Qt.app
+          otool -L LiteDoge-Qt.app/Contents/MacOS/LiteDoge-Qt
+          if otool -L LiteDoge-Qt.app/Contents/MacOS/LiteDoge-Qt | tail -n +2 | grep -E '/opt/homebrew|/usr/local'; then
+            echo "the app still points at Homebrew (listed above)"; exit 1
+          fi
+          mkdir dmg && cp -R LiteDoge-Qt.app dmg/ && ln -s /Applications dmg/Applications
+          # hdiutil on GitHub's macOS runners sometimes fails with "Resource busy": retry
+          for i in 1 2 3 4 5; do
+            hdiutil create -volname "LiteDoge" -srcfolder dmg -ov -format UDZO "LiteDoge-Qt-macos-${{ matrix.arch }}.dmg" && break
+            [ "$i" = 5 ] && exit 1
+            echo "hdiutil failed, retrying in 15 s"; sleep 15
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litedoge-qt-macos-${{ matrix.arch }}
+          path: LiteDoge-Qt-macos-${{ matrix.arch }}.dmg
+
+  # Publish the binaries as a GitHub release (see the top of this file).
+  # macOS runners are sometimes unavailable, so the release goes out without
+  # a macOS build that didn't finish (a re-run of that job adds it later).
   release:
     name: Publish release
     if: >-
+      always() &&
       github.event_name != 'pull_request' &&
-      (github.ref == 'refs/heads/modern' || startsWith(github.ref, 'refs/tags/') || inputs.release_tag != '')
-    needs: [ linux-qt, windows-qt ]
+      (github.ref == 'refs/heads/modern' || startsWith(github.ref, 'refs/tags/') || inputs.release_tag != '') &&
+      needs.linux-daemon.result == 'success' && needs.linux-qt.result == 'success' &&
+      needs.windows-qt.result == 'success' && needs.ubuntu1804.result == 'success'
+    needs: [ linux-daemon, linux-qt, windows-qt, ubuntu1804, macos ]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -293,7 +498,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: litedoge-qt-*
+          pattern: litedoge*
           path: dist
 
       - name: Work out the release tag
@@ -318,9 +523,27 @@ jobs:
           mkdir out
           # Each file goes in its own .zip; zip keeps the Unix executable bit
           z() { out="$PWD/out/$1"; shift; (cd "$1" && shift && zip -qry "$out" "$@"); }
-          chmod +x dist/litedoge-qt-linux-x86_64/litedoge-qt
+          chmod +x dist/*linux*/* dist/*ubuntu*/* 2>/dev/null || true
           z "litedoge-qt-$TAG-linux-x86_64.zip" dist/litedoge-qt-linux-x86_64 litedoge-qt
+          z "litedoged-$TAG-linux-x86_64.zip" dist/litedoged-linux-x86_64 litedoged
+          z "litedoge-qt-$TAG-ubuntu18.04-x86_64.zip" dist/litedoge-qt-ubuntu18.04-x86_64 litedoge-qt
+          z "litedoged-$TAG-ubuntu18.04-x86_64.zip" dist/litedoged-ubuntu18.04-x86_64 litedoged
           z "litedoge-qt-$TAG-win64.zip" dist/litedoge-qt-windows-x86_64 litedoge-qt.exe
+          z "litedoged-$TAG-win64.zip" dist/litedoged-windows-x86_64 litedoged.exe
+          # macOS: the .dmg as it is; the daemon with its libs folder
+          for a in arm64 x86_64; do
+            if [ -d "dist/litedoge-qt-macos-$a" ]; then
+              cp "dist/litedoge-qt-macos-$a/LiteDoge-Qt-macos-$a.dmg" "out/LiteDoge-Qt-$TAG-macos-$a.dmg"
+            else
+              echo "no macOS $a GUI build in this run"
+            fi
+            if [ -d "dist/litedoged-macos-$a" ]; then
+              chmod +x "dist/litedoged-macos-$a/litedoged"
+              z "litedoged-$TAG-macos-$a.zip" "dist/litedoged-macos-$a" litedoged libs
+            else
+              echo "no macOS $a daemon build in this run"
+            fi
+          done
           ls -l out
 
       - name: Publish
@@ -344,3 +567,19 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "LiteDoge $TAG" --target "$GITHUB_SHA" --latest "${NOTEARGS[@]}"
           fi
           gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+
+      # One-off clean-up: a commit message containing [delete-old-releases]
+      # deletes every other release and its tag, leaving only this one
+      - name: Delete old releases
+        if: contains(github.event.head_commit.message, '[delete-old-releases]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName' \
+            | while read -r t; do
+                [ "$t" = "$TAG" ] && continue
+                echo "Deleting release $t"
+                gh release delete "$t" --repo "$GITHUB_REPOSITORY" --cleanup-tag -y || echo "could not delete $t"
+              done
+          gh release list --repo "$GITHUB_REPOSITORY"
