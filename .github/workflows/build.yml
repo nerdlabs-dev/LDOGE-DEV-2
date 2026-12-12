@@ -391,25 +391,91 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install dependencies
+      # Apple Silicon: libraries from Homebrew
+      - name: Install dependencies (Homebrew)
+        if: matrix.arch == 'arm64'
         run: |
           brew install boost openssl@3 berkeley-db@5 miniupnpc qrencode ccache dylibbundler
-          if [ "${{ matrix.arch }}" = arm64 ]; then
-            brew install qt@5
-            echo "QTDIR=$(brew --prefix qt@5)" >> "$GITHUB_ENV"
-          else
-            # Homebrew's Qt 5 for Intel pulls in a long chain of rebuilds; Qt's
-            # own 5.15.2 binaries are Intel, so use those
-            pip3 install --break-system-packages aqtinstall
-            python3 -m aqt install-qt mac desktop 5.15.2 clang_64 -O "$RUNNER_TEMP/Qt"
-            QTDIR="$RUNNER_TEMP/Qt/5.15.2/clang_64"
-            # Qt 5.15.2 still links the AGL framework, which current macOS SDKs dropped
-            sed -i '' 's/-framework AGL//g' "$QTDIR/mkspecs/common/mac.conf"
-            echo "QTDIR=$QTDIR" >> "$GITHUB_ENV"
-          fi
-          brew --prefix
+          brew install qt@5
+          B="$(brew --prefix)"
+          {
+            echo "QTDIR=$(brew --prefix qt@5)"
+            echo "DEPS=$B"
+            echo "BDB=$(brew --prefix berkeley-db@5)"
+            echo "SSL=$(brew --prefix openssl@3)"
+            echo "CCACHE=ccache"
+          } >> "$GITHUB_ENV"
+
+      # Intel: Homebrew no longer has ready-built packages for Intel Macs (it
+      # compiles everything, LLVM included, and runs out of time), so build
+      # the few libraries LiteDoge needs ourselves, statically, and cache them.
+      # Qt comes from Qt's own 5.15.2 Intel binaries.
+      - name: Install Qt 5.15.2 (Intel)
+        if: matrix.arch == 'x86_64'
+        run: |
+          python3 -m pip install --user --break-system-packages aqtinstall \
+            || python3 -m pip install --user aqtinstall
+          python3 -m aqt install-qt mac desktop 5.15.2 clang_64 -O "$RUNNER_TEMP/Qt"
+          QTDIR="$RUNNER_TEMP/Qt/5.15.2/clang_64"
+          # Qt 5.15.2 still links the AGL framework, which current macOS SDKs dropped
+          sed -i '' 's/-framework AGL//g' "$QTDIR/mkspecs/common/mac.conf"
+          P="$RUNNER_TEMP/macdeps"
+          {
+            echo "QTDIR=$QTDIR"
+            echo "DEPS=$P"
+            echo "BDB=$P"
+            echo "SSL=$P"
+            echo "CCACHE="
+            echo "MACOSX_DEPLOYMENT_TARGET=10.15"
+          } >> "$GITHUB_ENV"
 
       - uses: actions/cache@v4
+        if: matrix.arch == 'x86_64'
+        id: macdeps
+        with:
+          path: ${{ runner.temp }}/macdeps
+          key: macos-x86_64-deps-openssl3.0.15-boost1.84.0-bdb5.3.28-upnp2.2.8-qr4.1.1-v1
+
+      - name: Build the libraries (Intel)
+        if: matrix.arch == 'x86_64' && steps.macdeps.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          P="$RUNNER_TEMP/macdeps"; S="$RUNNER_TEMP/src"; mkdir -p "$P" "$S"
+          N="$(sysctl -n hw.ncpu)"
+
+          git -c advice.detachedHead=false clone -q --depth 1 --branch openssl-3.0.15 https://github.com/openssl/openssl.git "$S/openssl"
+          (cd "$S/openssl" && ./Configure darwin64-x86_64-cc no-shared no-tests --prefix="$P" --libdir=lib \
+            && make -j"$N" build_sw > /dev/null && make install_sw > /dev/null)
+
+          curl -sSfL -o "$S/boost.tar.gz" https://archives.boost.io/release/1.84.0/source/boost_1_84_0.tar.gz
+          tar -xzf "$S/boost.tar.gz" -C "$S"
+          (cd "$S/boost_1_84_0" && ./bootstrap.sh --with-toolset=clang --with-libraries=system,filesystem,program_options,thread,chrono \
+            && ./b2 -j"$N" toolset=clang link=static threading=multi variant=release --layout=system \
+                 cxxflags="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" --prefix="$P" install > "$S/boost.log" 2>&1) \
+            || { tail -50 "$S/boost.log"; exit 1; }
+
+          git -c advice.detachedHead=false clone -q --depth 1 --branch v5.3.28 https://github.com/berkeleydb/libdb.git "$S/bdb"
+          sed -i '' 's/__atomic_compare_exchange/__atomic_compare_exchange_db/g' "$S/bdb/src/dbinc/atomic.h"
+          (cd "$S/bdb/build_unix" && CFLAGS="-O2 -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-implicit-int" \
+            ../dist/configure --enable-cxx --disable-shared --disable-replication --prefix="$P" > /dev/null \
+            && make -j"$N" libdb.a libdb_cxx.a > /dev/null && make install_lib install_include > /dev/null)
+
+          git -c advice.detachedHead=false clone -q --depth 1 --branch miniupnpc_2_2_8 https://github.com/miniupnp/miniupnp.git "$S/miniupnp"
+          cmake -S "$S/miniupnp/miniupnpc" -B "$S/upnpbuild" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P" \
+            -DUPNPC_BUILD_STATIC=ON -DUPNPC_BUILD_SHARED=OFF -DUPNPC_BUILD_TESTS=OFF -DUPNPC_BUILD_SAMPLE=OFF
+          cmake --build "$S/upnpbuild" -j"$N" && cmake --install "$S/upnpbuild"
+
+          git -c advice.detachedHead=false clone -q --depth 1 --branch v4.1.1 https://github.com/fukuchi/libqrencode.git "$S/qrencode"
+          cmake -S "$S/qrencode" -B "$S/qrbuild" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P" \
+            -DBUILD_SHARED_LIBS=OFF -DWITH_TOOLS=NO -DWITH_TESTS=NO -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build "$S/qrbuild" -j"$N" && cmake --install "$S/qrbuild"
+
+          # static libraries only, so nothing has to be shipped next to the binaries
+          rm -f "$P"/lib/*.dylib
+          ls "$P/lib"
+
+      - uses: actions/cache@v4
+        if: matrix.arch == 'arm64'
         with:
           path: ${{ runner.temp }}/ccache
           key: ccache-macos-${{ matrix.arch }}-${{ github.sha }}
@@ -419,17 +485,24 @@ jobs:
         run: |
           export CCACHE_DIR="$RUNNER_TEMP/ccache"
           cd src
-          make -f makefile.osx -j"$(sysctl -n hw.ncpu)" CC="ccache clang" CXX="ccache clang++"
+          make -f makefile.osx -j"$(sysctl -n hw.ncpu)" CC="$CCACHE clang" CXX="$CCACHE clang++" \
+            "DEPSDIR=$DEPS" "BDB_PREFIX=$BDB" "OPENSSL_PREFIX=$SSL"
           strip litedoged
-          # Put the Homebrew libraries it needs in a libs folder next to it
           mkdir -p ../litedoged-macos/libs && cp litedoged ../litedoged-macos/
           cd ../litedoged-macos
-          dylibbundler -od -b -x litedoged -d libs/ -p @executable_path/libs/
-          codesign --force --sign - libs/*.dylib litedoged
+          # Apple Silicon: put the Homebrew libraries it needs in a libs folder
+          # next to it (Intel links them statically)
+          if [ "${{ matrix.arch }}" = arm64 ]; then
+            dylibbundler -od -b -x litedoged -d libs/ -p @executable_path/libs/
+            codesign --force --sign - libs/*.dylib
+          else
+            rmdir libs
+          fi
+          codesign --force --sign - litedoged
           file litedoged
           otool -L litedoged
-          if otool -L litedoged | tail -n +2 | grep -E '/opt/homebrew|/usr/local'; then
-            echo "litedoged still points at Homebrew (listed above)"; exit 1
+          if otool -L litedoged | tail -n +2 | grep -E '/opt/homebrew|/usr/local|macdeps'; then
+            echo "litedoged still points at libraries outside macOS (listed above)"; exit 1
           fi
           ./litedoged -? | head -n 3 || true
 
@@ -441,25 +514,24 @@ jobs:
       - name: Build LiteDoge-Qt.app
         run: |
           export CCACHE_DIR="$RUNNER_TEMP/ccache"
-          B="$(brew --prefix)"; Q="$QTDIR"
-          DB="$(brew --prefix berkeley-db@5)"; SSL="$(brew --prefix openssl@3)"
+          Q="$QTDIR"
           # the leveldb built for the daemon is the same; rebuild it with qmake's flags
           make -C src/leveldb clean > /dev/null
           "$Q/bin/qmake" USE_UPNP=1 USE_QRCODE=1 NO_BOOST_SYSTEM_LIB=1 "CONFIG+=release" "CONFIG-=debug_and_release" \
-            "QMAKE_CC=ccache clang" "QMAKE_CXX=ccache clang++" "QMAKE_LINK=clang++" \
+            "QMAKE_CC=$CCACHE clang" "QMAKE_CXX=$CCACHE clang++" "QMAKE_LINK=clang++" \
             "QMAKE_LRELEASE=$Q/bin/lrelease" \
-            "BOOST_INCLUDE_PATH=$B/include" "BOOST_LIB_PATH=$B/lib" \
-            "BDB_INCLUDE_PATH=$DB/include" "BDB_LIB_PATH=$DB/lib" \
+            "BOOST_INCLUDE_PATH=$DEPS/include" "BOOST_LIB_PATH=$DEPS/lib" \
+            "BDB_INCLUDE_PATH=$BDB/include" "BDB_LIB_PATH=$BDB/lib" \
             "OPENSSL_INCLUDE_PATH=$SSL/include" "OPENSSL_LIB_PATH=$SSL/lib" \
-            "MINIUPNPC_INCLUDE_PATH=$B/include" "MINIUPNPC_LIB_PATH=$B/lib" \
-            "QRENCODE_INCLUDE_PATH=$B/include" "QRENCODE_LIB_PATH=$B/lib" litedoge-qt.pro
+            "MINIUPNPC_INCLUDE_PATH=$DEPS/include" "MINIUPNPC_LIB_PATH=$DEPS/lib" \
+            "QRENCODE_INCLUDE_PATH=$DEPS/include" "QRENCODE_LIB_PATH=$DEPS/lib" litedoge-qt.pro
           make -j"$(sysctl -n hw.ncpu)"
           # Copy Qt and the Homebrew libraries into the app, sign it ad hoc
           # (required on Apple Silicon) and pack it into a .dmg
           "$Q/bin/macdeployqt" LiteDoge-Qt.app
           codesign --force --deep --sign - LiteDoge-Qt.app
           otool -L LiteDoge-Qt.app/Contents/MacOS/LiteDoge-Qt
-          if otool -L LiteDoge-Qt.app/Contents/MacOS/LiteDoge-Qt | tail -n +2 | grep -E '/opt/homebrew|/usr/local'; then
+          if otool -L LiteDoge-Qt.app/Contents/MacOS/LiteDoge-Qt | tail -n +2 | grep -E '/opt/homebrew|/usr/local|macdeps'; then
             echo "the app still points at Homebrew (listed above)"; exit 1
           fi
           mkdir dmg && cp -R LiteDoge-Qt.app dmg/ && ln -s /Applications dmg/Applications
@@ -539,7 +611,7 @@ jobs:
             fi
             if [ -d "dist/litedoged-macos-$a" ]; then
               chmod +x "dist/litedoged-macos-$a/litedoged"
-              z "litedoged-$TAG-macos-$a.zip" "dist/litedoged-macos-$a" litedoged libs
+              (cd "dist/litedoged-macos-$a" && zip -qry "$OLDPWD/out/litedoged-$TAG-macos-$a.zip" .)
             else
               echo "no macOS $a daemon build in this run"
             fi

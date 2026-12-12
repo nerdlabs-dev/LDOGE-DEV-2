@@ -1,4 +1,4 @@
-# LiteDoge 3.6.1.6
+# LiteDoge 3.6.1.7
 
 ## Checkpoints
 
@@ -13,8 +13,8 @@ The release now has the GUI wallet and the `litedoged` daemon for:
 - Linux x86_64 (Ubuntu 22.04 / Debian 12 and newer)
 - Linux x86_64 built on Ubuntu 18.04, for older systems (glibc 2.27)
 - Windows 64-bit and 32-bit, each a single .exe that needs nothing else
-- macOS Apple Silicon and Intel: LiteDoge-Qt in a .dmg, and the daemon with a
-  `libs` folder that must stay next to it. The app is not notarised, so the
+- macOS Apple Silicon and Intel: LiteDoge-Qt in a .dmg, and the daemon (on
+  Apple Silicon with a `libs` folder that must stay next to it). The app is not notarised, so the
   first time, right-click it and choose Open.
 
 ## Fixes
