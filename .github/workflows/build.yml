@@ -434,7 +434,7 @@ jobs:
         id: macdeps
         with:
           path: ${{ runner.temp }}/macdeps
-          key: macos-x86_64-deps-openssl3.0.15-boost1.84.0-bdb5.3.28-upnp2.2.8-qr4.1.1-v1
+          key: macos-x86_64-deps-openssl3.0.15-boost1.84.0-bdb5.3.28-upnp2.2.8-qr4.1.1-v2
 
       - name: Build the libraries (Intel)
         if: matrix.arch == 'x86_64' && steps.macdeps.outputs.cache-hit != 'true'
@@ -456,6 +456,8 @@ jobs:
 
           git -c advice.detachedHead=false clone -q --depth 1 --branch v5.3.28 https://github.com/berkeleydb/libdb.git "$S/bdb"
           sed -i '' 's/__atomic_compare_exchange/__atomic_compare_exchange_db/g' "$S/bdb/src/dbinc/atomic.h"
+          # its atomic_init macro clashes with macOS's C++ library: rename it everywhere
+          grep -rl 'atomic_init' "$S/bdb/src" | xargs perl -pi -e 's/\batomic_init\b/atomic_init_db/g'
           (cd "$S/bdb/build_unix" && CFLAGS="-O2 -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration -Wno-implicit-int" \
             ../dist/configure --enable-cxx --disable-shared --disable-replication --prefix="$P" > /dev/null \
             && make -j"$N" libdb.a libdb_cxx.a > /dev/null && make install_lib install_include > /dev/null)

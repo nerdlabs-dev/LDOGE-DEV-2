@@ -1,4 +1,4 @@
-# LiteDoge 3.6.1.7
+# LiteDoge 3.6.1.8
 
 ## Checkpoints
 
