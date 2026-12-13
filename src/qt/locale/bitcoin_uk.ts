@@ -2233,7 +2233,32 @@ This label turns red, if the priority is smaller than "medium".
             <source>Disconnect</source>
             <translation>Від'єднати</translation>
         </message>
-    </context>
+        <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try seed nodes</source>
+        <translation>Підключитися до сід-вузлів</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Connect to the LiteDoge seed nodes now instead of waiting: looks the seed servers up again and tries all of them at once (up to 1 minute).</source>
+        <translation>Підключитися до сід-вузлів LiteDoge зараз, не чекаючи: знову опитує сід-сервери й пробує їх усі одразу (до 1 хвилини).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try all known peers</source>
+        <translation>Перебрати всі відомі вузли</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try every peer address this wallet knows (its peers file) now instead of waiting, many at a time, peers it has connected to before first, until the connection slots are full (up to 5 minutes).</source>
+        <translation>Перебрати зараз усі адреси вузлів, відомі гаманцю (його файл вузлів), не чекаючи, по багато одразу, спершу ті, до яких уже підключалися, доки не заповняться слоти підключень (до 5 хвилин).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>looking for peers...</source>
+        <translation>пошук вузлів...</translation>
+    </message>
+</context>
     <context>
         <name>SendCoinsDialog</name>
         <message>

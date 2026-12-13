@@ -9,6 +9,7 @@
 
 #include "rpcserver.h"
 #include "rpcclient.h"
+#include "net.h"
 
 #include <QTime>
 #include <QThread>
@@ -25,6 +26,8 @@
 #include <QLabel>
 #include <QMenu>
 #include <QAction>
+#include <QPushButton>
+#include <QHBoxLayout>
 
 #include <openssl/crypto.h>
 #include <db_cxx.h>
@@ -553,8 +556,18 @@ void RPCConsole::setupPeersTab()
     peersTab = new QWidget();
     QVBoxLayout *layout = new QVBoxLayout(peersTab);
 
+    QHBoxLayout *topRow = new QHBoxLayout();
     peerSummary = new QLabel();
-    layout->addWidget(peerSummary);
+    topRow->addWidget(peerSummary, 1);
+    seedPeersButton = new QPushButton(tr("Try seed nodes"));
+    seedPeersButton->setToolTip(tr("Connect to the LiteDoge seed nodes now instead of waiting: looks the seed servers up again and tries all of them at once (up to 1 minute)."));
+    connect(seedPeersButton, SIGNAL(clicked()), this, SLOT(trySeedNodes()));
+    topRow->addWidget(seedPeersButton);
+    allPeersButton = new QPushButton(tr("Try all known peers"));
+    allPeersButton->setToolTip(tr("Try every peer address this wallet knows (its peers file) now instead of waiting, many at a time, peers it has connected to before first, until the connection slots are full (up to 5 minutes)."));
+    connect(allPeersButton, SIGNAL(clicked()), this, SLOT(tryAllKnownPeers()));
+    topRow->addWidget(allPeersButton);
+    layout->addLayout(topRow);
 
     QSplitter *splitter = new QSplitter(Qt::Vertical);
     peerTable = new QTableWidget(0, PC_COUNT);
@@ -591,6 +604,31 @@ void RPCConsole::setupPeersTab()
     ui->tabWidget->addTab(peersTab, tr("&Peers"));
 }
 
+void RPCConsole::trySeedNodes()
+{
+    FindMorePeersNow(FIND_PEERS_SEEDS);
+    updateFindPeersButton();
+}
+
+void RPCConsole::tryAllKnownPeers()
+{
+    FindMorePeersNow(FIND_PEERS_ALL);
+    updateFindPeersButton();
+}
+
+// While a search runs the buttons are greyed out; checked again each second
+// until it ends, and the peer list is refreshed meanwhile
+void RPCConsole::updateFindPeersButton()
+{
+    bool fBusy = IsFindingPeers();
+    seedPeersButton->setEnabled(!fBusy);
+    allPeersButton->setEnabled(!fBusy);
+    if (fBusy)
+        QTimer::singleShot(1000, this, SLOT(updateFindPeersButton()));
+    if (ui->tabWidget->currentWidget() == peersTab)
+        refreshPeers();
+}
+
 void RPCConsole::refreshPeers()
 {
     if (!isVisible() || ui->tabWidget->currentWidget() != peersTab)
@@ -616,7 +654,8 @@ void RPCConsole::refreshPeers()
     BOOST_FOREACH(const CNodeStats& stats, *peerStats)
         if (stats.fInbound) nInbound++;
     peerSummary->setText(tr("%n peer(s): ", "", (int)peerStats->size()) +
-                         tr("%1 outbound, %2 inbound").arg(peerStats->size() - nInbound).arg(nInbound));
+                         tr("%1 outbound, %2 inbound").arg(peerStats->size() - nInbound).arg(nInbound) +
+                         (IsFindingPeers() ? QString(" - ") + tr("looking for peers...") : QString()));
 
     QString keep = selectedPeer;
     peerTable->blockSignals(true);

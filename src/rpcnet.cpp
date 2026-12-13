@@ -399,3 +399,21 @@ Value getnetworkinfo(const Array& params, bool fHelp)
     obj.push_back(Pair("warnings", ""));
     return obj;
 }
+
+Value findpeers(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() > 1 ||
+        (params.size() == 1 && params[0].get_str() != "seeds" && params[0].get_str() != "all"))
+        throw runtime_error(
+            "findpeers [seeds|all]\n"
+            "Looks for more peers right away instead of waiting, trying many addresses\n"
+            "at once until the outbound connection slots are full. Runs in the background.\n"
+            "  seeds: the seed nodes (DNS seeds looked up again, and the built-in ones),\n"
+            "         up to 1 minute\n"
+            "  all:   every address in peers.dat, ones connected to before first,\n"
+            "         up to 5 minutes (default)\n"
+            "Returns false if a search is already running.");
+
+    bool fSeeds = params.size() == 1 && params[0].get_str() == "seeds";
+    return FindMorePeersNow(fSeeds ? FIND_PEERS_SEEDS : FIND_PEERS_ALL);
+}

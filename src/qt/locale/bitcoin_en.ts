@@ -2203,7 +2203,32 @@ This label turns red, if the priority is smaller than "medium".
             <source>Disconnect</source>
             <translation type="unfinished" />
         </message>
-    </context>
+        <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try seed nodes</source>
+        <translation>Try seed nodes</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Connect to the LiteDoge seed nodes now instead of waiting: looks the seed servers up again and tries all of them at once (up to 1 minute).</source>
+        <translation>Connect to the LiteDoge seed nodes now instead of waiting: looks the seed servers up again and tries all of them at once (up to 1 minute).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try all known peers</source>
+        <translation>Try all known peers</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try every peer address this wallet knows (its peers file) now instead of waiting, many at a time, peers it has connected to before first, until the connection slots are full (up to 5 minutes).</source>
+        <translation>Try every peer address this wallet knows (its peers file) now instead of waiting, many at a time, peers it has connected to before first, until the connection slots are full (up to 5 minutes).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>looking for peers...</source>
+        <translation>looking for peers...</translation>
+    </message>
+</context>
     <context>
         <name>SendCoinsDialog</name>
         <message>

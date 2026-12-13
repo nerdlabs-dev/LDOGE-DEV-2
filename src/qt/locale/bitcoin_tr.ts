@@ -2219,7 +2219,32 @@ This label turns red, if the priority is smaller than "medium".
             <source>Disconnect</source>
             <translation>Bağlantıyı kes</translation>
         </message>
-    </context>
+        <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try seed nodes</source>
+        <translation>Seed düğümlerini dene</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Connect to the LiteDoge seed nodes now instead of waiting: looks the seed servers up again and tries all of them at once (up to 1 minute).</source>
+        <translation>Beklemek yerine LiteDoge seed düğümlerine şimdi bağlan: seed sunucularını yeniden sorgular ve hepsini aynı anda dener (en fazla 1 dakika).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try all known peers</source>
+        <translation>Bilinen tüm eşleri dene</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try every peer address this wallet knows (its peers file) now instead of waiting, many at a time, peers it has connected to before first, until the connection slots are full (up to 5 minutes).</source>
+        <translation>Beklemek yerine bu cüzdanın bildiği her eş adresini (eş dosyası) şimdi dene; birçoğunu aynı anda, önce daha önce bağlanılanları, bağlantı yerleri dolana kadar (en fazla 5 dakika).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>looking for peers...</source>
+        <translation>eşler aranıyor...</translation>
+    </message>
+</context>
     <context>
         <name>SendCoinsDialog</name>
         <message>

@@ -2224,7 +2224,32 @@ Cela implique que des frais à hauteur d'au moins %2 seront nécessaires.</trans
             <source>Disconnect</source>
             <translation>Déconnecter</translation>
         </message>
-    </context>
+        <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try seed nodes</source>
+        <translation>Essayer les nœuds d'amorçage</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Connect to the LiteDoge seed nodes now instead of waiting: looks the seed servers up again and tries all of them at once (up to 1 minute).</source>
+        <translation>Se connecter maintenant aux nœuds d'amorçage LiteDoge au lieu d'attendre : interroge de nouveau les serveurs d'amorçage et les essaie tous à la fois (jusqu'à 1 minute).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try all known peers</source>
+        <translation>Essayer tous les pairs connus</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try every peer address this wallet knows (its peers file) now instead of waiting, many at a time, peers it has connected to before first, until the connection slots are full (up to 5 minutes).</source>
+        <translation>Essayer maintenant toutes les adresses de pairs connues de ce portefeuille (son fichier de pairs) au lieu d'attendre, plusieurs à la fois, d'abord ceux déjà connectés auparavant, jusqu'à remplir les connexions (jusqu'à 5 minutes).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>looking for peers...</source>
+        <translation>recherche de pairs...</translation>
+    </message>
+</context>
     <context>
         <name>SendCoinsDialog</name>
         <message>

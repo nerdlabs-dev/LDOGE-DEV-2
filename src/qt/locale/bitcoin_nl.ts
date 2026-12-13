@@ -2224,7 +2224,32 @@ Dit betekend dat een fee van %2 is vereist.</translation>
             <source>Disconnect</source>
             <translation>Verbinding verbreken</translation>
         </message>
-    </context>
+        <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try seed nodes</source>
+        <translation>Seednodes proberen</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Connect to the LiteDoge seed nodes now instead of waiting: looks the seed servers up again and tries all of them at once (up to 1 minute).</source>
+        <translation>Nu verbinden met de LiteDoge-seednodes in plaats van te wachten: vraagt de seedservers opnieuw op en probeert ze allemaal tegelijk (tot 1 minuut).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try all known peers</source>
+        <translation>Alle bekende peers proberen</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>Try every peer address this wallet knows (its peers file) now instead of waiting, many at a time, peers it has connected to before first, until the connection slots are full (up to 5 minutes).</source>
+        <translation>Nu elk peeradres proberen dat deze wallet kent (het peerbestand) in plaats van te wachten, veel tegelijk, eerst peers waarmee eerder verbinding was, tot alle verbindingsplaatsen vol zijn (tot 5 minuten).</translation>
+    </message>
+    <message>
+        <location filename="../rpcconsole.cpp" line="557"/>
+        <source>looking for peers...</source>
+        <translation>zoeken naar peers...</translation>
+    </message>
+</context>
     <context>
         <name>SendCoinsDialog</name>
         <message>

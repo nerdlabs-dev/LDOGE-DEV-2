@@ -12,6 +12,7 @@ namespace Ui {
 }
 class ClientModel;
 class QTableWidget;
+class QPushButton;
 class QTextBrowser;
 class QLabel;
 class QWidget;
@@ -58,6 +59,10 @@ private slots:
     void showPeerDetails();
     /** Peers tab: right-click menu (Disconnect) */
     void showPeerMenu(const QPoint &pos);
+    /** Peers tab: "Try seed nodes" / "Try all known peers" */
+    void trySeedNodes();
+    void tryAllKnownPeers();
+    void updateFindPeersButton();
 
 public slots:
     void clear();
@@ -88,6 +93,8 @@ private:
     // selected peer's details underneath, right-click to disconnect)
     QWidget *peersTab;
     QTableWidget *peerTable;
+    QPushButton *seedPeersButton;
+    QPushButton *allPeersButton;
     QTextBrowser *peerDetails;
     QLabel *peerSummary;
     std::vector<CNodeStats> *peerStats;
