@@ -1,0 +1,44 @@
+# Runs contrib/setup-explorer-vm.sh on a fresh Ubuntu 24.04 machine and checks
+# that litedoged, MongoDB and the explorer website come up with the LiteDoge
+# settings and look. Runs when the script changes, or by hand.
+name: Test explorer setup
+
+on:
+  push:
+    branches: [ modern ]
+    paths: [ 'contrib/setup-explorer-vm.sh', '.github/workflows/test-explorer-setup.yml' ]
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the setup script
+        run: bash contrib/setup-explorer-vm.sh
+
+      - name: Check everything is running
+        run: |
+          set -x
+          systemctl is-active litedoged
+          systemctl is-active mongod
+          pm2 status
+          sleep 20
+          /usr/local/bin/litedoged -datadir="$HOME/.litedoge" getinfo || true
+          curl -fsS http://localhost:3002/ -o /tmp/index.html
+          grep -o '<title>[^<]*</title>' /tmp/index.html
+          grep -q 'LiteDoge Explorer' /tmp/index.html
+          grep -q 'img/coins/litedoge/header-logo.png' /tmp/index.html
+          curl -fsS http://localhost:3002/css/custom.min.css -o /tmp/custom.css
+          grep -qi 'ffcc00' /tmp/custom.css && echo "LiteDoge look: OK"
+          curl -fsS http://localhost:3002/api/getblockcount || true
+          crontab -l
+
+      - name: Logs
+        if: failure()
+        run: |
+          pm2 logs --nostream --lines 80 || true
+          tail -50 "$HOME/.litedoge/debug.log" || true
+          sudo journalctl -u litedoged -n 50 --no-pager || true
