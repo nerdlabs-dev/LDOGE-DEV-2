@@ -36,6 +36,21 @@ The daemon: `cd src && make -f makefile.unix USE_UPNP=1` (macOS with Homebrew: `
 
 The wallet uses Berkeley DB 5.3. A wallet.dat opened with it can no longer be opened by builds that use Berkeley DB 4.8, so back it up first.
 
+## Block explorer
+
+One command sets up a LiteDoge explorer server (Ubuntu 22.04 or 24.04): it
+builds and runs `litedoged`, installs MongoDB, Node.js and the explorer
+([nerdlabs-dev/eiquidus-lab](https://github.com/nerdlabs-dev/eiquidus-lab),
+LiteDoge settings and look), and keeps it fed with new blocks. Run it as your
+normal user:
+
+```
+bash <(curl -fsSL https://raw.githubusercontent.com/nerdlabs-dev/LDOGE-DEV-2/modern/contrib/setup-explorer-vm.sh)
+```
+
+The explorer is then at `http://<server>:3002`. It can share a server with
+the FlapX explorer (port 3001). Run the same command again to update.
+
 # LiteDoge dev Repository
 
 LiteDoge-LDOGE is a scrypt algorithm, proof of stake 2.0 based cryptocurrency.
