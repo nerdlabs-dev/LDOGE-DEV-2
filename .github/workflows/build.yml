@@ -24,9 +24,9 @@ on:
   push:
     branches: [ '**' ]
     tags: [ 'v*', '[0-9]*' ]
-    paths-ignore: [ '**.md', 'doc/**', 'README', 'COPYING', 'INSTALL' ]
+    paths-ignore: [ '**.md', 'doc/**', 'README', 'COPYING', 'INSTALL', '.github/workflows/delete-*.yml', '.github/workflows/retry-*.yml' ]
   pull_request:
-    paths-ignore: [ '**.md', 'doc/**', 'README', 'COPYING', 'INSTALL' ]
+    paths-ignore: [ '**.md', 'doc/**', 'README', 'COPYING', 'INSTALL', '.github/workflows/delete-*.yml', '.github/workflows/retry-*.yml' ]
   workflow_dispatch:
     inputs:
       release_tag:

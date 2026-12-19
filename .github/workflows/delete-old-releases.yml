@@ -1,0 +1,40 @@
+# Clean-up: deletes every release (and its tag) except the one for the
+# version in src/clientversion.h. Runs on a push to modern whose commit
+# message contains [delete-old-releases], or by hand from the Actions tab.
+# Changes to this file alone don't start a Build (see build.yml).
+
+name: Delete old releases
+
+on:
+  push:
+    branches: [ modern ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[delete-old-releases]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Delete every release except the current version's
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v() { sed -n "s/^#define CLIENT_VERSION_$1 *\([0-9]*\).*/\1/p" src/clientversion.h; }
+          KEEP="$(v MAJOR).$(v MINOR).$(v REVISION).$(v BUILD)"
+          echo "Keeping release $KEEP"
+          if ! gh release view "$KEEP" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "There is no release $KEEP yet, so nothing is deleted (it would leave no release)."
+            exit 1
+          fi
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName' \
+            | while read -r t; do
+                [ "$t" = "$KEEP" ] && continue
+                echo "Deleting release $t"
+                gh release delete "$t" --repo "$GITHUB_REPOSITORY" --cleanup-tag -y || echo "could not delete $t"
+              done
+          gh release list --repo "$GITHUB_REPOSITORY"
