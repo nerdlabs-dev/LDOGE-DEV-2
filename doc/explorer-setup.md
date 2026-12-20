@@ -35,17 +35,26 @@ their ports, ports in use, and your cron jobs. Then it asks, one at a time:
 | Shortcut `~/litedoge-explorer.sh`? | yes |
 | Add cron jobs for new blocks? | **no** |
 
-It never starts, stops or restarts the wallet, and doesn't touch other
-explorers, services or cron jobs. Run it again any time; it keeps your
-settings and only asks about what needs doing.
+It never starts, stops or restarts the wallet, doesn't touch other explorers
+or cron jobs, and sets up nothing that starts by itself (no pm2, forever or
+system services). Run it again any time; it keeps your settings and only
+asks about what needs doing.
 
 ## 3. Running it
 
-Start your wallet yourself and let it catch up. Then:
+Nothing starts at boot. After a reboot, start MongoDB (unless you told the
+setup to start it at boot) and your wallet, and let the wallet catch up:
+
+```
+sudo systemctl start mongod
+```
+
+Then either `cd ~/litedoge-explorer && npm start` (runs in that terminal,
+Ctrl+C stops it), or:
 
 | | |
 |---|---|
-| `~/litedoge-explorer.sh check` | is the wallet running, and does the explorer's login to it work? Says exactly what's wrong if not: not running, still loading, wrong password, wrong port |
+| `~/litedoge-explorer.sh check` | is MongoDB running, is the wallet running, and does the explorer's login to it work? Says exactly what's wrong if not: not running, still loading, wrong password, wrong port |
 | `~/litedoge-explorer.sh run` | run the website in this terminal and watch its output (Ctrl+C stops) |
 | `~/litedoge-explorer.sh start` | ...or in the background (log: `~/litedoge-explorer/explorer.log`) |
 | `~/litedoge-explorer.sh sync` | add the new blocks now, showing progress |
