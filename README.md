@@ -50,6 +50,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/nerdlabs-dev/LDOGE-DEV-2/mod
 
 The explorer is then at `http://<server>:3002`. It can share a server with
 the FlapX explorer (port 3001). Run the same command again to update.
+Step-by-step instructions: [doc/explorer-setup.md](doc/explorer-setup.md).
 
 # LiteDoge dev Repository
 
