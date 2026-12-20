@@ -36,6 +36,20 @@ jobs:
           curl -fsS http://localhost:3002/api/getblockcount || true
           crontab -l
 
+      # A wallet already running by hand on the same data folder: running
+      # the script again must stop it and hand over to the service
+      - name: Run it again with litedoged started by hand
+        run: |
+          sudo systemctl stop litedoged
+          /usr/local/bin/litedoged -datadir="$HOME/.litedoge" -daemon
+          sleep 15
+          pgrep -a litedoged
+          SKIP_EXPLORER=1 bash contrib/setup-explorer-vm.sh
+          systemctl is-active litedoged
+          sleep 10
+          [ "$(pgrep -c -x litedoged)" = 1 ] && echo "one litedoged, run by the service: OK"
+          /usr/local/bin/litedoged -datadir="$HOME/.litedoge" getblockcount
+
       - name: Logs
         if: failure()
         run: |

@@ -67,11 +67,21 @@ arrive.
 | Explorer log | `pm2 logs litedoge-explorer` |
 | Cron jobs | `crontab -l` |
 
-## 5. Updating
+## 5. Updating, or a wallet that's already running
 
 Run the same command again. It rebuilds the wallet, updates the explorer and
 restarts both, and keeps `litedoge.conf`, `settings.json`, the passwords and
 the cron jobs.
+
+- **The service is already running:** the new build is put in place and the
+  service restarts on it (only if the build changed). The chain stays.
+- **`litedoged` is running but was started by hand:** the script stops it
+  cleanly and the service takes over the same data folder, so the chain,
+  wallet and `litedoge.conf` carry on.
+- **`litedoge-qt` is open on the same data folder:** the script stops and asks
+  you to close it, then run it again.
+- **An existing `litedoge.conf`:** kept. The script only adds `server=1`, an
+  `rpcuser` and an `rpcpassword` if they are missing.
 
 ## 6. A web address (optional)
 

@@ -136,6 +136,27 @@ WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload
 sudo systemctl enable -q $DAEMON
+# A wallet already running on this data folder outside the service (started
+# by hand, or litedoge-qt) holds its lock, and the service couldn't start.
+# Stop litedoged cleanly so the service takes over (same chain, wallet and
+# conf, nothing is lost); litedoge-qt has to be closed by hand.
+if ! systemctl is-active -q $DAEMON; then
+    if pgrep -u "$USER" -x litedoge-qt >/dev/null; then
+        die "litedoge-qt is running. Close it (File > Exit) and run this again; litedoged takes over its data folder."
+    fi
+    if pgrep -u "$USER" -x $DAEMON >/dev/null; then
+        note "$DAEMON is already running outside the service: stopping it so the service can take over"
+        /usr/local/bin/$DAEMON -datadir="$DATA_DIR" stop >/dev/null 2>&1 \
+            || "$SRC_DIR/src/$DAEMON" -datadir="$DATA_DIR" stop >/dev/null 2>&1 \
+            || pkill -INT -u "$USER" -x $DAEMON || true
+        for i in $(seq 1 150); do
+            pgrep -u "$USER" -x $DAEMON >/dev/null || break
+            [ "$i" -lt 150 ] || die "$DAEMON did not stop within 5 minutes; stop it yourself and run this again."
+            sleep 2
+        done
+        note "stopped"
+    fi
+fi
 if systemctl is-active -q $DAEMON; then
     if [ "$BINARY_CHANGED" = 1 ]; then note "restarting $DAEMON on the new build"; sudo systemctl restart $DAEMON; fi
 else
