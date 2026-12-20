@@ -142,7 +142,7 @@ Wants=network-online.target
 
 [Service]
 User=$USER
-ExecStart=/usr/local/bin/$DAEMON -datadir=$DATA_DIR
+ExecStart=/usr/local/bin/$DAEMON -datadir=$DATA_DIR -daemon=0
 ExecStop=/usr/local/bin/$DAEMON -datadir=$DATA_DIR stop
 Restart=on-failure
 RestartSec=30

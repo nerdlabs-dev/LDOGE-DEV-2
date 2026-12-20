@@ -95,7 +95,9 @@ dbcache=100
 # Daemon (litedoged) only
 # ======================================================================
 
-# Run in the background.
+# Run in the background when started by hand. Leave this off when litedoged
+# runs as a system service (the explorer setup): the service starts it
+# with -daemon=0 anyway.
 #daemon=1
 
 # Add the date and time to each debug.log line, and keep debug.log small
