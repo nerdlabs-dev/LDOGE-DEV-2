@@ -1,0 +1,104 @@
+# litedoge.conf - sample settings for the LiteDoge wallet (litedoge-qt)
+# and daemon (litedoged), 3.6.1.10.
+#
+# Where the file goes (create it if it isn't there; the folder is the one
+# holding wallet.dat):
+#   Linux:    ~/.litedoge/litedoge.conf
+#   Windows:  %APPDATA%\LiteDoge\litedoge.conf
+#             (type %APPDATA%\LiteDoge in the Explorer address bar)
+#   macOS:    ~/Library/Application Support/LiteDoge/litedoge.conf
+#
+# One setting per line; lines starting with # are ignored. Restart the
+# wallet after changing anything. Every setting is optional: delete
+# what you don't need. To turn a setting on, remove the # in front of it.
+
+# ======================================================================
+# Network
+# ======================================================================
+
+# Accept connections from other wallets (helps the network; open or
+# forward port 17014 on your router for it to work from outside).
+listen=1
+port=17014
+
+# Open the port on your router automatically with UPnP (1 = yes).
+upnp=1
+
+# Most peers to keep at once.
+maxconnections=125
+
+# Extra nodes to connect to, besides the built-in seed nodes. One per line,
+# address or IP, optionally :port. Add your own always-on nodes here.
+#addnode=node.litedoge.info
+#addnode=seed01.litedogeofficial.org
+#addnode=ldoge0.nerdlabs.dev
+#addnode=000.nerdlabs.dev
+#addnode=001.nerdlabs.dev
+#addnode=002.nerdlabs.dev
+#addnode=003.nerdlabs.dev
+
+# Connect ONLY to these nodes and nothing else (e.g. a node behind your
+# own main node). Leave off for normal use.
+#connect=192.168.1.10
+
+# Your public IP, if other wallets should be told about it (seed nodes).
+#externalip=203.0.113.25
+
+# ======================================================================
+# Staking
+# ======================================================================
+
+# Stake while the wallet is open and unlocked (1 = on, the default).
+staking=1
+
+# Coins to always keep out of staking, so they're free to spend.
+#reservebalance=0
+
+# Ignore inputs smaller than this when making transactions (default 0.01).
+#mininput=0.01
+
+# ======================================================================
+# Performance
+# ======================================================================
+
+# Block database cache in MB (default 100). More speeds up syncing if the
+# machine has memory to spare; don't go below 100.
+dbcache=100
+
+# ======================================================================
+# RPC: for litedoged, the explorer, pools, bots and the command line.
+# Not needed for normal use of litedoge-qt.
+# ======================================================================
+
+# Accept RPC commands (litedoged always does; litedoge-qt only with this).
+#server=1
+
+# The user name and password RPC callers must use. Pick a long random
+# password; anyone with it can spend from the wallet.
+#rpcuser=litedogerpc
+#rpcpassword=change-this-to-a-long-random-password
+
+# RPC port (default 17015).
+#rpcport=17015
+
+# Who may use RPC. This machine only, by default; add other machines or
+# your LAN if needed. Never open RPC to the internet.
+#rpcallowip=127.0.0.1
+#rpcallowip=192.168.1.*
+
+# Run a command for each new block or each wallet transaction
+# (%s is replaced by the block hash / transaction id).
+#blocknotify=/path/to/script %s
+#walletnotify=/path/to/script %s
+
+# ======================================================================
+# Daemon (litedoged) only
+# ======================================================================
+
+# Run in the background.
+#daemon=1
+
+# Add the date and time to each debug.log line, and keep debug.log small
+# by trimming it at each start.
+logtimestamps=1
+shrinkdebugfile=1
