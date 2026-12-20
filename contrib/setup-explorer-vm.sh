@@ -24,6 +24,8 @@
 #   LDOGE_BRANCH=...       LDOGE-DEV-2 branch to build (default: modern)
 #   EXPLORER_PORT=3002     port the explorer website listens on (default: 3002)
 #   SKIP_EXPLORER=1        only set up litedoged
+#   JOBS=4                 compile with this many jobs at once (default: one per CPU,
+#                          fewer if memory is short; check with: nproc; free -m)
 set -euo pipefail
 
 LDOGE_REPO="${LDOGE_REPO:-https://github.com/nerdlabs-dev/LDOGE-DEV-2}"
@@ -62,8 +64,13 @@ fi
 sudo -v   # ask for the password once, up front
 
 MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-JOBS=$(( MEM_MB / 1500 )); [ "$JOBS" -ge 1 ] || JOBS=1
-[ "$JOBS" -le "$(nproc)" ] || JOBS=$(nproc)
+# Compile jobs: one per CPU, as long as there's ~900 MB of free memory for
+# each (the biggest LiteDoge files need about that much). JOBS=n overrides.
+if [ -z "${JOBS:-}" ]; then
+    AVAIL_MB=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+    JOBS=$(( AVAIL_MB / 900 )); [ "$JOBS" -ge 1 ] || JOBS=1
+    [ "$JOBS" -le "$(nproc)" ] || JOBS=$(nproc)
+fi
 
 # ---------------------------------------------------------------- packages
 step "Installing system packages"
@@ -83,7 +90,7 @@ else
     git clone -q --depth 1 -b "$LDOGE_BRANCH" "$LDOGE_REPO" "$SRC_DIR"
 fi
 note "commit $(git -C "$SRC_DIR" log -1 --format='%h %s')"
-note "compiling with $JOBS job(s), this takes a few minutes..."
+note "compiling with $JOBS job(s) ($(nproc) CPUs, ${MEM_MB} MB memory), this takes a few minutes..."
 make -s -C "$SRC_DIR/src" -f makefile.unix -j"$JOBS" USE_UPNP=0 >/tmp/litedoged-build.log 2>&1 \
     || { tail -30 /tmp/litedoged-build.log; die "litedoged build failed (full log: /tmp/litedoged-build.log)"; }
 strip "$SRC_DIR/src/$DAEMON"

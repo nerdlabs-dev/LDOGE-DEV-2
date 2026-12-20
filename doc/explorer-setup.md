@@ -45,6 +45,11 @@ is caught up, put that node in front of the command:
 ADDNODES="your.node.ip" bash <(curl -fsSL https://raw.githubusercontent.com/nerdlabs-dev/LDOGE-DEV-2/modern/contrib/setup-explorer-vm.sh)
 ```
 
+The build compiles one file per CPU at once, fewer if the VM is short on
+memory (it says how many when it starts). Giving the VM more CPUs and memory
+makes it faster; `JOBS=4` in front of the command forces a number (with too
+little memory the compiler can run out and the build fails).
+
 Other options: `EXPLORER_PORT=3005` (a different website port),
 `SKIP_EXPLORER=1` (only `litedoged`), `LDOGE_BRANCH=...` (build another branch).
 
