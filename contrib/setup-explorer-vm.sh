@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # One-command setup for a LiteDoge explorer server on Ubuntu 22.04 / 24.04.
 #
-# Installs and starts:
-#   - litedoged, built from source (branch modern), run by systemd
-#   - MongoDB 8.0
+# Installs:
+#   - litedoged, built from source (branch modern)
+#   - MongoDB 8.0 (the explorer's database; runs as a system service)
 #   - Node.js 24 and the explorer (nerdlabs-dev/eiquidus-lab, with its LiteDoge
-#     settings and look), run by pm2
-#   - cron jobs that feed new blocks and peers from litedoged into the explorer
+#     settings and look)
+#   - three scripts in your home folder to run it all by hand:
+#       ~/litedoge-start.sh   starts litedoged, the explorer website and the
+#                             block updater (new blocks every minute)
+#       ~/litedoge-stop.sh    stops all three cleanly
+#       ~/litedoge-status.sh  shows what's running and how far it has synced
+#     Nothing starts by itself at boot unless you ask for it (AUTOSTART=1).
 #
 # It can share a server with the FlapX explorer: LiteDoge uses its own
 # database (litedoge-explorerdb), website port (3002), pm2 name
@@ -25,6 +30,9 @@
 #   EXPLORER_PORT=3002     port the explorer website listens on (default: the one already
 #                          in settings.json, or 3002 on a new install)
 #   SKIP_EXPLORER=1        only set up litedoged
+#   AUTOSTART=1            run things automatically instead: litedoged as a systemd
+#                          service and the explorer under pm2 (both start at boot),
+#                          with the block updater in cron
 #   JOBS=4                 compile with this many jobs at once (default: one per CPU,
 #                          fewer if memory is short; check with: nproc; free -m)
 set -euo pipefail
@@ -34,6 +42,7 @@ LDOGE_BRANCH="${LDOGE_BRANCH:-modern}"
 EXPLORER_REPO="${EXPLORER_REPO:-https://github.com/nerdlabs-dev/eiquidus-lab}"
 EXPLORER_PORT="${EXPLORER_PORT:-}"   # empty: keep the port in settings.json, or 3002 on a new install
 ADDNODES="${ADDNODES:-}"
+AUTOSTART="${AUTOSTART:-}"
 
 SRC_DIR="$HOME/ldoge-dev-2"
 DATA_DIR="$HOME/.litedoge"
@@ -134,6 +143,7 @@ fi
 RPC_USER=$(sed -n 's/^rpcuser=//p' "$CONF" | tail -1)
 RPC_PASS=$(sed -n 's/^rpcpassword=//p' "$CONF" | tail -1)
 
+if [ -n "$AUTOSTART" ]; then
 sudo tee /etc/systemd/system/$DAEMON.service >/dev/null <<EOF
 [Unit]
 Description=LiteDoge daemon
@@ -181,6 +191,24 @@ else
     sudo systemctl start $DAEMON
 fi
 note "$DAEMON is $(systemctl is-active $DAEMON)"
+else
+    # Run by hand: take away the service an earlier AUTOSTART run made
+    if [ -f /etc/systemd/system/$DAEMON.service ]; then
+        note "removing the $DAEMON service (start it with ~/litedoge-start.sh now)"
+        sudo systemctl disable -q --now $DAEMON 2>/dev/null || true
+        sudo rm -f /etc/systemd/system/$DAEMON.service
+        sudo systemctl daemon-reload
+    fi
+    if pgrep -u "$USER" -x $DAEMON >/dev/null; then
+        if [ "$BINARY_CHANGED" = 1 ]; then
+            note "$DAEMON is running the old build: run ~/litedoge-stop.sh then ~/litedoge-start.sh to switch"
+        else
+            note "$DAEMON is running"
+        fi
+    else
+        note "$DAEMON is installed; it starts with ~/litedoge-start.sh"
+    fi
+fi
 
 if command -v ufw >/dev/null && sudo ufw status | grep -q "Status: active"; then
     sudo ufw allow "$P2P_PORT/tcp" >/dev/null
@@ -190,7 +218,12 @@ fi
 
 if [ -n "${SKIP_EXPLORER:-}" ]; then
     step "Done ($DAEMON only)"
-    note "Status:  systemctl status $DAEMON   |   $DAEMON getinfo   |   tail -f $DATA_DIR/debug.log"
+    if [ -n "$AUTOSTART" ]; then
+        note "Status:  systemctl status $DAEMON   |   $DAEMON -datadir=$DATA_DIR getinfo   |   tail -f $DATA_DIR/debug.log"
+    else
+        note "Start:   $DAEMON -datadir=$DATA_DIR -daemon     Stop: $DAEMON -datadir=$DATA_DIR stop"
+        note "Status:  $DAEMON -datadir=$DATA_DIR getinfo   |   tail -f $DATA_DIR/debug.log"
+    fi
     exit 0
 fi
 
@@ -221,7 +254,7 @@ if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 20 ]; then
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q nodejs
 fi
 note "node $(node -v), npm $(npm -v)"
-command -v pm2 >/dev/null || sudo npm install -g --silent pm2
+[ -z "$AUTOSTART" ] || command -v pm2 >/dev/null || sudo npm install -g --silent pm2
 
 # ---------------------------------------------------------------- explorer
 step "Installing the LiteDoge explorer ($EXPLORER_DIR)"
@@ -288,6 +321,7 @@ note "installing explorer packages (npm), this takes a minute..."
 (cd "$EXPLORER_DIR" && npm install --omit=dev --no-audit --no-fund --loglevel=error >/tmp/explorer-npm.log 2>&1) \
     || { tail -30 /tmp/explorer-npm.log; die "npm install failed (full log: /tmp/explorer-npm.log)"; }
 
+if [ -n "$AUTOSTART" ]; then
 step "Starting the explorer with pm2"
 cd "$EXPLORER_DIR"
 if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$EXPLORER_NAME\""; then
@@ -307,15 +341,40 @@ CRON_TAG="# litedoge-explorer"
   echo "*/5 * * * * cd $EXPLORER_DIR && $NODE_BIN scripts/sync.js peers > /dev/null 2>&1 $CRON_TAG"
 ) | crontab -
 note "new blocks every minute, peers every 5 minutes"
+else
+    step "Installing the start/stop scripts"
+    # take away what an earlier AUTOSTART run set up
+    if command -v pm2 >/dev/null && pm2 jlist 2>/dev/null | grep -q "\"name\":\"$EXPLORER_NAME\""; then
+        note "removing the explorer from pm2"
+        pm2 delete "$EXPLORER_NAME" >/dev/null 2>&1 || true
+        pm2 save >/dev/null 2>&1 || true
+    fi
+    if crontab -l 2>/dev/null | grep -q "# litedoge-explorer"; then
+        note "removing the explorer's cron jobs"
+        crontab -l 2>/dev/null | grep -v "# litedoge-explorer" | crontab -
+    fi
+    for f in start stop status; do
+        sed -e "s|@DAEMON@|/usr/local/bin/$DAEMON|" -e "s|@DATA_DIR@|$DATA_DIR|" \
+            -e "s|@EXPLORER_DIR@|$EXPLORER_DIR|" -e "s|@NODE@|$(command -v node)|" \
+            -e "s|@EXPLORER_PORT@|$EXPLORER_PORT|" \
+            "$SRC_DIR/contrib/explorer/litedoge-$f.sh" > "$HOME/litedoge-$f.sh"
+        chmod +x "$HOME/litedoge-$f.sh"
+    done
+    note "~/litedoge-start.sh   ~/litedoge-stop.sh   ~/litedoge-status.sh"
+    if [ -f "$EXPLORER_DIR/explorer.pid" ] && kill -0 "$(cat "$EXPLORER_DIR/explorer.pid")" 2>/dev/null; then
+        note "the explorer is running the old version: run ~/litedoge-stop.sh then ~/litedoge-start.sh to switch"
+    fi
+fi
 
 # ---------------------------------------------------------------- summary
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 step "All set"
+if [ -n "$AUTOSTART" ]; then
 cat <<EOF
     Explorer:  http://${IP:-this-server}:$EXPLORER_PORT
                (it fills in as litedoged downloads the chain; blocks show up as they arrive)
 
-    litedoged: systemctl status litedoged   litedoged getblockcount   tail -f $DATA_DIR/debug.log
+    litedoged: systemctl status litedoged   litedoged -datadir=$DATA_DIR getblockcount   tail -f $DATA_DIR/debug.log
     Explorer:  pm2 status                   pm2 logs $EXPLORER_NAME
     MongoDB:   systemctl status mongod
 
@@ -325,3 +384,22 @@ cat <<EOF
     Peers connect to this node on TCP $P2P_PORT; forward it on your router to make this a public node.
     To update everything later, run the same command again.
 EOF
+else
+cat <<EOF
+    Nothing is running yet, and nothing starts by itself at boot.
+
+    Start:     ~/litedoge-start.sh     (litedoged, the explorer and the block updater)
+    Stop:      ~/litedoge-stop.sh
+    Status:    ~/litedoge-status.sh
+    Explorer:  http://${IP:-this-server}:$EXPLORER_PORT
+               (it fills in as litedoged downloads the chain; blocks show up as they arrive)
+    Logs:      $DATA_DIR/debug.log
+               $EXPLORER_DIR/explorer.log   $EXPLORER_DIR/sync.log
+
+    Config:    $CONF
+               $EXPLORER_DIR/settings.json   (RPC and database passwords are filled in)
+
+    Peers connect to this node on TCP $P2P_PORT; forward it on your router to make this a public node.
+    To update everything later, run the same command again.
+EOF
+fi

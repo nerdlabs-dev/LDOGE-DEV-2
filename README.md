@@ -39,10 +39,11 @@ The wallet uses Berkeley DB 5.3. A wallet.dat opened with it can no longer be op
 ## Block explorer
 
 One command sets up a LiteDoge explorer server (Ubuntu 22.04 or 24.04): it
-builds and runs `litedoged`, installs MongoDB, Node.js and the explorer
+builds `litedoged`, installs MongoDB, Node.js and the explorer
 ([nerdlabs-dev/eiquidus-lab](https://github.com/nerdlabs-dev/eiquidus-lab),
-LiteDoge settings and look), and keeps it fed with new blocks. Run it as your
-normal user:
+LiteDoge settings and look), and leaves `~/litedoge-start.sh`,
+`~/litedoge-stop.sh` and `~/litedoge-status.sh` to run it by hand (nothing
+starts at boot unless you ask with `AUTOSTART=1`). Run it as your normal user:
 
 ```
 bash <(curl -fsSL https://raw.githubusercontent.com/nerdlabs-dev/LDOGE-DEV-2/modern/contrib/setup-explorer-vm.sh)
