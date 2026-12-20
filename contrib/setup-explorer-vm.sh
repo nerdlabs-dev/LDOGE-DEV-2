@@ -22,7 +22,8 @@
 # Optional settings, put in front of the command (e.g. ADDNODES="1.2.3.4" bash <(curl ...)):
 #   ADDNODES="ip1 ip2"     extra peers to add to litedoge.conf (first run only), e.g. your caught-up node
 #   LDOGE_BRANCH=...       LDOGE-DEV-2 branch to build (default: modern)
-#   EXPLORER_PORT=3002     port the explorer website listens on (default: 3002)
+#   EXPLORER_PORT=3002     port the explorer website listens on (default: the one already
+#                          in settings.json, or 3002 on a new install)
 #   SKIP_EXPLORER=1        only set up litedoged
 #   JOBS=4                 compile with this many jobs at once (default: one per CPU,
 #                          fewer if memory is short; check with: nproc; free -m)
@@ -31,7 +32,7 @@ set -euo pipefail
 LDOGE_REPO="${LDOGE_REPO:-https://github.com/nerdlabs-dev/LDOGE-DEV-2}"
 LDOGE_BRANCH="${LDOGE_BRANCH:-modern}"
 EXPLORER_REPO="${EXPLORER_REPO:-https://github.com/nerdlabs-dev/eiquidus-lab}"
-EXPLORER_PORT="${EXPLORER_PORT:-3002}"
+EXPLORER_PORT="${EXPLORER_PORT:-}"   # empty: keep the port in settings.json, or 3002 on a new install
 ADDNODES="${ADDNODES:-}"
 
 SRC_DIR="$HOME/ldoge-dev-2"
@@ -62,6 +63,16 @@ if [ -z "${SKIP_EXPLORER:-}" ] && [ "$ARCH" = "x86_64" ] && ! grep -qw avx /proc
        On Proxmox/KVM set the VM's CPU type to 'host' (or x86-64-v3), restart the VM and run this again."
 fi
 sudo -v   # ask for the password once, up front
+if [ -z "$EXPLORER_PORT" ]; then
+    EXPLORER_PORT=$(python3 - "$EXPLORER_DIR/settings.json" <<'PY' 2>/dev/null || true
+import re, sys
+s = open(sys.argv[1]).read()
+m = re.search(r'"webserver"\s*:\s*\{[^}]*?"port"\s*:\s*(\d+)', s, re.S)
+print(m.group(1) if m else "")
+PY
+)
+    EXPLORER_PORT=${EXPLORER_PORT:-3002}
+fi
 
 MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 # Compile jobs: one per CPU, as long as there's ~900 MB of free memory for

@@ -93,6 +93,17 @@ the cron jobs.
 To serve it at a name, point the DNS name at the server and forward it to port
 3002 in your web proxy (nginx, Caddy, ...), the same way as the FlapX explorer.
 
+## Changing the website port
+
+Edit `"port"` under `"webserver"` in `~/litedoge-explorer/settings.json`, then:
+
+```
+pm2 restart litedoge-explorer
+sudo ufw allow <new-port>/tcp     # only if the ufw firewall is on
+```
+
+Running the setup again keeps the port you set.
+
 ## Settings
 
 All the explorer's settings (site name, colours, links, which pages show) are
